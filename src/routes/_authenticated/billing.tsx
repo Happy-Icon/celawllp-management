@@ -51,7 +51,7 @@ function BillingPage() {
   const addCharge = useMutation({
     mutationFn: async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      const { error } = await supabase.from("charges").insert({ client_id: cf.client_id, description: cf.description.trim(), amount: cf.amount, due_date: cf.due_date || null, created_by: user?.id });
+      const { error } = await supabase.from("charges").insert({ client_id: cf.client_id, description: cf.description.trim(), amount: cf.amount as unknown as number, due_date: cf.due_date || null, created_by: user?.id });
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Charge added"); refresh(); setCOpen(false); setCf({ client_id: "", description: "", amount: "", due_date: "" }); },
@@ -65,7 +65,7 @@ function BillingPage() {
   const addPayment = useMutation({
     mutationFn: async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      const { data: p, error } = await supabase.from("payments").insert({ client_id: pf.client_id, amount: pf.amount, paid_on: pf.paid_on, method: pf.method, reference: pf.reference || null, created_by: user?.id }).select("id").single();
+      const { data: p, error } = await supabase.from("payments").insert({ client_id: pf.client_id, amount: pf.amount as unknown as number, paid_on: pf.paid_on, method: pf.method, reference: pf.reference || null, created_by: user?.id }).select("id").single();
       if (error) throw error;
       const open = (charges.data ?? []).filter((c) => c.client_id === pf.client_id && (c.status === "pending" || c.status === "partially_paid") && Number(c.balance) > 0)
         .sort((a, b) => String(a.charge_date).localeCompare(String(b.charge_date)));
@@ -73,7 +73,7 @@ function BillingPage() {
       for (const c of open) {
         if (remaining <= 0) break;
         const take = Math.min(remaining, Math.round(Number(c.balance) * 100));
-        const { error: aErr } = await supabase.from("payment_allocations").insert({ payment_id: p.id, charge_id: c.id!, amount: (take / 100).toFixed(2) });
+        const { error: aErr } = await supabase.from("payment_allocations").insert({ payment_id: p.id, charge_id: c.id!, amount: (take / 100).toFixed(2) as unknown as number });
         if (aErr) throw aErr;
         remaining -= take;
       }
