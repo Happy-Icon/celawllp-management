@@ -8,3 +8,10 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Architecture rules
+- All internal pages live under `src/routes/_authenticated/` (client-only gate, redirect to `/auth`); public sign-up is disabled, users are invited by admins via `src/lib/users.functions.ts` — keeps the firm closed.
+- Permissions are enforced in the database: `is_firm_member()` gates all reads/writes, deletes require `has_role(admin)`; roles live only in `user_roles` — UI checks are cosmetic.
+- Money is `numeric(14,2)`; charge status is maintained by triggers on `payment_allocations`, and overdue is derived in the `charge_balances` view — never compute status in the client.
+- Dashboard numbers come from the `dashboard_stats()` SQL function; cards link to list routes via a `?filter=` search param.
+- Format money/dates only via `src/lib/format.ts` (KSh, Africa/Nairobi).

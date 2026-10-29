@@ -44,7 +44,7 @@ function AuthPage() {
     e.preventDefault();
     setError(null);
     const parsed = schema.safeParse({ email, password });
-    if (!parsed.success) return setError(parsed.error.issues[0].message);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Invalid input");
     setBusy(true);
     const { error } = await supabase.auth.signInWithPassword(parsed.data);
     setBusy(false);
@@ -56,7 +56,7 @@ function AuthPage() {
     e.preventDefault();
     setError(null);
     const parsed = schema.shape.email.safeParse(email);
-    if (!parsed.success) return setError(parsed.error.issues[0].message);
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Invalid input");
     setBusy(true);
     const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo: `${window.location.origin}/reset-password` });
     setBusy(false);

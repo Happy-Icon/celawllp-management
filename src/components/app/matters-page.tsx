@@ -39,14 +39,14 @@ export function MattersPage({ kind, filter }: { kind: Kind; filter?: string }) {
     mutationFn: async () => {
       const { data: { user } } = await supabase.auth.getUser();
       const { data: m, error } = await supabase.from("matters").insert({
-        client_id: f.client_id, matter_type: kind, title: f.title.trim(),
+        client_id: f.client_id ?? "", matter_type: kind, title: (f.title ?? "").trim(),
         responsible_advocate: f.advocate || null, created_by: user?.id,
       }).select("id").single();
       if (error) throw error;
       const detail = kind === "land"
         ? await supabase.from("land_transactions").insert({
             matter_id: m.id, transaction_type: f.transaction_type || "sale", parcel_number: f.parcel_number || null,
-            county: f.county || null, consideration: f.consideration ? f.consideration : null, counterparty: f.counterparty || null,
+            county: f.county || null, consideration: f.consideration ? (f.consideration as unknown as number) : null, counterparty: f.counterparty || null,
           })
         : await supabase.from("litigation_matters").insert({
             matter_id: m.id, case_number: f.case_number || null, court: f.court || null,
