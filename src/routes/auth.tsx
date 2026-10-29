@@ -7,6 +7,7 @@ import { AuthLayout } from "@/components/app/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { devCreateAccount } from "@/lib/dev-signup.functions";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -34,9 +35,10 @@ const schema = z.object({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "forgot">("signin");
+  const [mode, setMode] = useState<"signin" | "forgot" | "create">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,6 +52,25 @@ function AuthPage() {
     setBusy(false);
     if (error) return setError(error.message === "Invalid login credentials" ? "Incorrect email or password." : error.message);
     navigate({ to: "/dashboard", replace: true });
+  }
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const parsed = schema.safeParse({ email, password });
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Invalid input");
+    if (!fullName.trim()) return setError("Enter your full name");
+    setBusy(true);
+    try {
+      await devCreateAccount({ data: { ...parsed.data, full_name: fullName.trim() } });
+      const { error } = await supabase.auth.signInWithPassword(parsed.data);
+      if (error) throw error;
+      navigate({ to: "/dashboard", replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create account");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function forgot(e: React.FormEvent) {
@@ -67,28 +88,37 @@ function AuthPage() {
 
   return (
     <AuthLayout
-      title={mode === "signin" ? "Sign in" : "Reset your password"}
-      subtitle={mode === "signin" ? "Accounts are created by your firm administrator." : "We'll email you a secure reset link."}
+      title={mode === "signin" ? "Sign in" : mode === "create" ? "Create account" : "Reset your password"}
+      subtitle={mode === "signin" ? "Accounts are created by your firm administrator." : mode === "create" ? "Temporary while the system is being built. The first account becomes administrator." : "We'll email you a secure reset link."}
     >
-      <form onSubmit={mode === "signin" ? signIn : forgot} className="space-y-4">
+      <form onSubmit={mode === "signin" ? signIn : mode === "create" ? create : forgot} className="space-y-4">
+        {mode === "create" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="full_name">Full name</Label>
+            <Input id="full_name" autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="email">Email</Label>
           <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-        {mode === "signin" && (
+        {mode !== "forgot" && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="password">Password</Label>
-              <button type="button" className="text-xs text-info hover:underline" onClick={() => { setMode("forgot"); setError(null); }}>Forgot password?</button>
+              {mode === "signin" && <button type="button" className="text-xs text-info hover:underline" onClick={() => { setMode("forgot"); setError(null); }}>Forgot password?</button>}
             </div>
-            <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input id="password" type="password" autoComplete={mode === "create" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
         <Button type="submit" className="w-full" disabled={busy}>
-          {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Send reset link"}
+          {busy ? "Please wait…" : mode === "signin" ? "Sign in" : mode === "create" ? "Create account" : "Send reset link"}
         </Button>
-        {mode === "forgot" && (
+        {mode === "signin" && (
+          <button type="button" className="w-full text-sm text-muted-foreground hover:underline" onClick={() => { setMode("create"); setError(null); }}>No account yet? Create one</button>
+        )}
+        {mode !== "signin" && (
           <button type="button" className="w-full text-sm text-muted-foreground hover:underline" onClick={() => setMode("signin")}>Back to sign in</button>
         )}
       </form>
