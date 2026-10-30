@@ -15,6 +15,13 @@
       "when": 1793109202025,
       "tag": "0001_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793345470741,
+      "tag": "0002_payment_evidence_workflow",
+      "breakpoints": true
     }
   ]
 }
