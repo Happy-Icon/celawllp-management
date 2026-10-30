@@ -58,31 +58,19 @@ function BillingPage() {
     onError: (e) => toast.error(errMsg(e)),
   });
 
-  // Record payment — allocated to the client's oldest open charges
-  const [pOpen, setPOpen] = useState(false);
-  const [pf, setPf] = useState({ client_id: "", amount: "", paid_on: todayNairobi(), method: "mpesa", reference: "" });
-  const [pErr, setPErr] = useState<string | null>(null);
-  const addPayment = useMutation({
-    mutationFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { data: p, error } = await supabase.from("payments").insert({ client_id: pf.client_id, amount: pf.amount as unknown as number, paid_on: pf.paid_on, method: pf.method, reference: pf.reference || null, created_by: user?.id }).select("id").single();
+  const me = useCurrentUser();
+  const canVerify = !!me.data?.roles.some((r) => r === "admin" || r === "advocate");
+  const openEvidence = async (path: string) => {
+    const { data, error } = await supabase.storage.from("documents").createSignedUrl(path, 120);
+    if (error || !data) return toast.error(errMsg(error));
+    window.open(data.signedUrl, "_blank", "noopener");
+  };
+  const verify = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: "verified" | "rejected" }) => {
+      const { error } = await supabase.from("payments").update({ verification_status: status }).eq("id", id);
       if (error) throw error;
-      const open = (charges.data ?? []).filter((c) => c.client_id === pf.client_id && (c.status === "pending" || c.status === "partially_paid") && Number(c.balance) > 0)
-        .sort((a, b) => String(a.charge_date).localeCompare(String(b.charge_date)));
-      let remaining = Math.round(Number(pf.amount) * 100);
-      for (const c of open) {
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, Math.round(Number(c.balance) * 100));
-        const { error: aErr } = await supabase.from("payment_allocations").insert({ payment_id: p.id, charge_id: c.id!, amount: (take / 100).toFixed(2) as unknown as number });
-        if (aErr) throw aErr;
-        remaining -= take;
-      }
-      return remaining;
     },
-    onSuccess: (left) => {
-      toast.success(left > 0 ? `Payment recorded. ${formatKsh(left / 100)} held as unallocated credit.` : "Payment recorded and allocated");
-      refresh(); setPOpen(false);
-    },
+    onSuccess: () => { toast.success("Verification updated"); refresh(); },
     onError: (e) => toast.error(errMsg(e)),
   });
 
