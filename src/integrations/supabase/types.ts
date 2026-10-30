@@ -538,39 +538,60 @@ export type Database = {
           client_id: string
           created_at: string
           created_by: string | null
+          evidence_mime: string | null
+          evidence_path: string | null
           id: string
+          matter_id: string | null
           method: string
           notes: string | null
           paid_on: string
           receipt_number: string | null
           reference: string | null
+          request_id: string | null
           updated_at: string
+          verification_status: string
+          verified_at: string | null
+          verified_by: string | null
         }
         Insert: {
           amount: number
           client_id: string
           created_at?: string
           created_by?: string | null
+          evidence_mime?: string | null
+          evidence_path?: string | null
           id?: string
+          matter_id?: string | null
           method?: string
           notes?: string | null
           paid_on?: string
           receipt_number?: string | null
           reference?: string | null
+          request_id?: string | null
           updated_at?: string
+          verification_status?: string
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Update: {
           amount?: number
           client_id?: string
           created_at?: string
           created_by?: string | null
+          evidence_mime?: string | null
+          evidence_path?: string | null
           id?: string
+          matter_id?: string | null
           method?: string
           notes?: string | null
           paid_on?: string
           receipt_number?: string | null
           reference?: string | null
+          request_id?: string | null
           updated_at?: string
+          verification_status?: string
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Relationships: [
           {
@@ -583,6 +604,20 @@ export type Database = {
           {
             foreignKeyName: "payments_created_by_fkey"
             columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_matter_id_fkey"
+            columns: ["matter_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_verified_by_fkey"
+            columns: ["verified_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -810,6 +845,21 @@ export type Database = {
         Returns: boolean
       }
       is_firm_member: { Args: { _user_id: string }; Returns: boolean }
+      record_payment: {
+        Args: {
+          _amount: number
+          _client_id: string
+          _evidence_mime: string
+          _evidence_path: string
+          _matter_id: string
+          _method: string
+          _notes: string
+          _paid_on: string
+          _reference: string
+          _request_id: string
+        }
+        Returns: Json
+      }
       refresh_charge_status: { Args: { _charge: string }; Returns: undefined }
     }
     Enums: {

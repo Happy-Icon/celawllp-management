@@ -2,16 +2,19 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Plus, FileImage, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
 import { DataTable } from "@/components/app/data-table";
 import { StatusBadge } from "@/components/app/status-badge";
 import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
+import { PaymentDialog } from "@/components/app/payment-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { fetchClients, filterSearch, errMsg } from "@/lib/queries";
-import { formatDate, formatKsh, todayNairobi } from "@/lib/format";
+import { formatDate, formatKsh } from "@/lib/format";
+import { methodLabel } from "@/lib/payment-rules";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/billing")({
   validateSearch: filterSearch,
@@ -35,7 +38,7 @@ function BillingPage() {
   const payments = useQuery({
     queryKey: ["payments"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("payments").select("*, clients(full_name)").order("paid_on", { ascending: false });
+      const { data, error } = await supabase.from("payments").select("*, clients(full_name), matters(matter_number, title)").order("paid_on", { ascending: false });
       if (error) throw error;
       return data;
     },
@@ -58,31 +61,19 @@ function BillingPage() {
     onError: (e) => toast.error(errMsg(e)),
   });
 
-  // Record payment — allocated to the client's oldest open charges
-  const [pOpen, setPOpen] = useState(false);
-  const [pf, setPf] = useState({ client_id: "", amount: "", paid_on: todayNairobi(), method: "mpesa", reference: "" });
-  const [pErr, setPErr] = useState<string | null>(null);
-  const addPayment = useMutation({
-    mutationFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { data: p, error } = await supabase.from("payments").insert({ client_id: pf.client_id, amount: pf.amount as unknown as number, paid_on: pf.paid_on, method: pf.method, reference: pf.reference || null, created_by: user?.id }).select("id").single();
+  const me = useCurrentUser();
+  const canVerify = !!me.data?.roles.some((r) => r === "admin" || r === "advocate");
+  const openEvidence = async (path: string) => {
+    const { data, error } = await supabase.storage.from("documents").createSignedUrl(path, 120);
+    if (error || !data) return toast.error(errMsg(error));
+    window.open(data.signedUrl, "_blank", "noopener");
+  };
+  const verify = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: "verified" | "rejected" }) => {
+      const { error } = await supabase.from("payments").update({ verification_status: status }).eq("id", id);
       if (error) throw error;
-      const open = (charges.data ?? []).filter((c) => c.client_id === pf.client_id && (c.status === "pending" || c.status === "partially_paid") && Number(c.balance) > 0)
-        .sort((a, b) => String(a.charge_date).localeCompare(String(b.charge_date)));
-      let remaining = Math.round(Number(pf.amount) * 100);
-      for (const c of open) {
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, Math.round(Number(c.balance) * 100));
-        const { error: aErr } = await supabase.from("payment_allocations").insert({ payment_id: p.id, charge_id: c.id!, amount: (take / 100).toFixed(2) as unknown as number });
-        if (aErr) throw aErr;
-        remaining -= take;
-      }
-      return remaining;
     },
-    onSuccess: (left) => {
-      toast.success(left > 0 ? `Payment recorded. ${formatKsh(left / 100)} held as unallocated credit.` : "Payment recorded and allocated");
-      refresh(); setPOpen(false);
-    },
+    onSuccess: () => { toast.success("Verification updated"); refresh(); },
     onError: (e) => toast.error(errMsg(e)),
   });
 
@@ -113,21 +104,7 @@ function BillingPage() {
               </div>
               {cErr && <p className="text-sm text-destructive">{cErr}</p>}
             </FormDialog>
-            <FormDialog open={pOpen} onOpenChange={setPOpen} title="Record payment" busy={addPayment.isPending} submitLabel="Record payment"
-              onSubmit={() => { setPErr(null); if (!pf.client_id) return setPErr("Select a client."); if (!AMOUNT.test(pf.amount) || Number(pf.amount) <= 0) return setPErr("Enter a valid amount."); addPayment.mutate(); }}
-              trigger={<Button><Plus className="h-4 w-4" /> Record payment</Button>}>
-              <Field label="Client *">{clientSelect(pf.client_id, (v) => setPf({ ...pf, client_id: v }))}</Field>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Amount (KSh) *"><Input inputMode="decimal" value={pf.amount} onChange={(e) => setPf({ ...pf, amount: e.target.value })} /></Field>
-                <Field label="Date paid"><Input type="date" value={pf.paid_on} onChange={(e) => setPf({ ...pf, paid_on: e.target.value })} /></Field>
-                <Field label="Method"><select className={selectClass} value={pf.method} onChange={(e) => setPf({ ...pf, method: e.target.value })}>
-                  {["mpesa", "bank", "cash", "cheque", "card", "other"].map((m) => <option key={m} value={m}>{m === "mpesa" ? "M-Pesa" : m}</option>)}
-                </select></Field>
-                <Field label="Reference"><Input value={pf.reference} onChange={(e) => setPf({ ...pf, reference: e.target.value })} placeholder="M-Pesa code" /></Field>
-              </div>
-              <p className="text-xs text-muted-foreground">The payment is applied to this client's oldest unpaid charges first.</p>
-              {pErr && <p className="text-sm text-destructive">{pErr}</p>}
-            </FormDialog>
+            <PaymentDialog clients={clients.data ?? []} onDone={refresh} />
           </>} />
         {charges.isLoading ? <LoadingState /> : charges.error ? <ErrorState error={charges.error} onRetry={() => charges.refetch()} /> : (
           <DataTable rows={rows} getId={(r) => r.id!} searchText={(r) => [r.description, clientName(r.client_id)].join(" ")}
@@ -146,15 +123,28 @@ function BillingPage() {
       <section>
         <h2 className="mb-4 text-xl font-semibold">Payment history</h2>
         {payments.isLoading ? <LoadingState /> : payments.error ? <ErrorState error={payments.error} /> : (
-          <DataTable rows={payments.data ?? []} getId={(r) => r.id} searchText={(r) => [r.receipt_number, r.clients?.full_name, r.reference].join(" ")}
+          <DataTable rows={payments.data ?? []} getId={(r) => r.id} searchText={(r) => [r.receipt_number, r.clients?.full_name, r.reference, r.matters?.matter_number, r.notes].join(" ")}
             emptyTitle="No payments recorded"
             columns={[
               { key: "rc", header: "Receipt", cell: (r) => <span className="font-mono text-xs">{r.receipt_number}</span> },
               { key: "date", header: "Date", cell: (r) => formatDate(r.paid_on) },
               { key: "client", header: "Client", cell: (r) => r.clients?.full_name ?? "—" },
-              { key: "m", header: "Method", cell: (r) => r.method === "mpesa" ? "M-Pesa" : r.method, hideOnMobile: true },
+              { key: "matter", header: "Matter", cell: (r) => r.matters ? `${r.matters.matter_number} — ${r.matters.title}` : "—", hideOnMobile: true },
+              { key: "m", header: "Method", cell: (r) => methodLabel(r.method), hideOnMobile: true },
               { key: "ref", header: "Reference", cell: (r) => r.reference ?? "—", hideOnMobile: true },
               { key: "amt", header: "Amount", className: "text-right", cell: (r) => formatKsh(r.amount) },
+              { key: "ev", header: "Evidence", cell: (r) => r.evidence_path
+                ? <Button size="sm" variant="outline" onClick={() => openEvidence(r.evidence_path!)}><FileImage className="h-4 w-4" /> View</Button>
+                : <span className="text-muted-foreground">—</span> },
+              { key: "vs", header: "Verification", cell: (r) => (
+                <div className="flex items-center gap-1">
+                  <StatusBadge status={r.verification_status === "pending" ? "pending_verification" : r.verification_status} />
+                  {canVerify && r.verification_status === "pending" && <>
+                    <Button size="icon" variant="ghost" aria-label="Mark verified" disabled={verify.isPending} onClick={() => verify.mutate({ id: r.id, status: "verified" })}><Check className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" aria-label="Mark rejected" disabled={verify.isPending} onClick={() => verify.mutate({ id: r.id, status: "rejected" })}><X className="h-4 w-4" /></Button>
+                  </>}
+                </div>
+              ) },
             ]} />
         )}
       </section>
