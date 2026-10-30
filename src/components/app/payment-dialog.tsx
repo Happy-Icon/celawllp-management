@@ -1,0 +1,135 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Plus, Upload, X } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { errMsg } from "@/lib/queries";
+import { formatKsh, todayNairobi } from "@/lib/format";
+import { PAYMENT_METHODS, methodFields, validateEvidence, validateReference } from "@/lib/payment-rules";
+
+const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+type Client = { id: string; full_name: string; client_number: string | null };
+const blank = () => ({ client_id: "", matter_id: "", amount: "", paid_on: todayNairobi(), method: "mpesa", reference: "", notes: "" });
+
+export function PaymentDialog({ clients, onDone }: { clients: Client[]; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(blank);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const requestId = useRef(crypto.randomUUID());
+  const fileInput = useRef<HTMLInputElement>(null);
+  const rules = methodFields(f.method);
+
+  const matters = useQuery({
+    queryKey: ["client-matters", f.client_id],
+    enabled: !!f.client_id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("matters").select("id, matter_number, title, matter_type, status").eq("client_id", f.client_id).order("opened_on", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  useEffect(() => {
+    if (!file || !file.type.startsWith("image/")) { setPreview(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const reset = () => { setF(blank()); setFile(null); setErr(null); requestId.current = crypto.randomUUID(); };
+
+  const save = useMutation({
+    mutationFn: async () => {
+      let path: string | null = null;
+      if (file) {
+        const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+        path = `payments/${requestId.current}/evidence.${ext}`;
+        const { error } = await supabase.storage.from("documents").upload(path, file, { contentType: file.type, upsert: false });
+        if (error && !/exists/i.test(error.message)) throw error;
+      }
+      const { data, error } = await supabase.rpc("record_payment", {
+        _request_id: requestId.current, _client_id: f.client_id, _matter_id: (f.matter_id || null) as string,
+        _amount: f.amount as unknown as number, _paid_on: f.paid_on, _method: f.method,
+        _reference: (rules.showReference ? f.reference : null) as string, _notes: f.notes as string,
+        _evidence_path: path as string, _evidence_mime: (file?.type ?? null) as string,
+      });
+      if (error) throw error;
+      return data as { unallocated: number; receipt_number: string };
+    },
+    onSuccess: (r) => {
+      const left = Number(r.unallocated);
+      toast.success(left > 0 ? `Payment ${r.receipt_number} recorded. ${formatKsh(left)} held as unallocated credit.` : `Payment ${r.receipt_number} recorded and allocated`);
+      onDone(); setOpen(false); reset();
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+
+  const submit = () => {
+    if (save.isPending) return;
+    setErr(null);
+    if (!f.client_id) return setErr("Select a client.");
+    if (!AMOUNT.test(f.amount) || Number(f.amount) <= 0) return setErr("Enter a valid amount, e.g. 25000.00");
+    const r = validateReference(f.reference, f.method) ?? validateEvidence(file, f.method);
+    if (r) return setErr(r);
+    save.mutate();
+  };
+
+  const accept = useMemo(() => (rules.evidenceImagesOnly ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,application/pdf"), [rules.evidenceImagesOnly]);
+
+  return (
+    <FormDialog open={open} onOpenChange={(o) => { setOpen(o); if (!o && !save.isPending) reset(); }} title="Record payment" busy={save.isPending} submitLabel="Record payment"
+      onSubmit={submit} trigger={<Button><Plus className="h-4 w-4" /> Record payment</Button>}>
+      <Field label="Client *">
+        <select className={selectClass} value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value, matter_id: "" })}>
+          <option value="">Select client…</option>
+          {clients.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.client_number})</option>)}
+        </select>
+      </Field>
+      <Field label="Matter">
+        <select className={selectClass} value={f.matter_id} disabled={!f.client_id} onChange={(e) => setF({ ...f, matter_id: e.target.value })}>
+          <option value="">{!f.client_id ? "Select a client first" : matters.data?.length === 0 ? "No matters for this client" : "Any of this client's charges"}</option>
+          {matters.data?.map((m) => <option key={m.id} value={m.id}>{m.matter_number} — {m.title} ({m.matter_type === "land" ? "Land" : "Litigation"})</option>)}
+        </select>
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Amount (KSh) *"><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+        <Field label="Date paid *"><Input type="date" value={f.paid_on} max={todayNairobi()} onChange={(e) => setF({ ...f, paid_on: e.target.value })} /></Field>
+        <Field label="Payment method *">
+          <select aria-label="Payment method" className={selectClass} value={f.method} onChange={(e) => { setF({ ...f, method: e.target.value }); setFile(null); setErr(null); }}>
+            {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </select>
+        </Field>
+        {rules.showReference && (
+          <Field label={`${rules.referenceLabel}${rules.referenceRequired ? " *" : ""}`}>
+            <Input aria-label={rules.referenceLabel} value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
+          </Field>
+        )}
+      </div>
+      <Field label={rules.evidenceRequired ? "M-Pesa screenshot or photo of payment *" : "Supporting evidence (optional)"}>
+        <input ref={fileInput} type="file" accept={accept} className="hidden" aria-label="Payment evidence"
+          onChange={(e) => { const x = e.target.files?.[0] ?? null; e.target.value = ""; const v = validateEvidence(x, f.method); if (x && v) { setErr(v); return; } setErr(null); setFile(x); }} />
+        {file ? (
+          <div className="flex items-start gap-3 rounded-md border bg-muted/40 p-3">
+            {preview ? <img src={preview} alt="Selected evidence" className="h-28 w-auto max-w-[60%] rounded border object-contain" /> : <span className="text-sm">📄</span>}
+            <div className="min-w-0 flex-1 text-sm"><p className="truncate font-medium">{file.name}</p><p className="text-muted-foreground">{(file.size / 1024).toFixed(0)} KB</p></div>
+            <Button type="button" variant="ghost" size="icon" onClick={() => setFile(null)} aria-label="Remove file"><X className="h-4 w-4" /></Button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => fileInput.current?.click()} className="flex w-full flex-col items-center gap-1 rounded-md border-2 border-dashed border-input p-5 text-sm text-muted-foreground hover:border-primary hover:text-foreground">
+            <Upload className="h-5 w-5" />
+            {rules.evidenceImagesOnly ? "Choose an image (JPG, PNG or WebP, up to 5 MB)" : "Choose an image or PDF (up to 5 MB)"}
+          </button>
+        )}
+      </Field>
+      <Field label="Notes"><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder={f.method === "mpesa" ? "e.g. Paid by client's brother from 0722…" : ""} /></Field>
+      <p className="text-xs text-muted-foreground">The payment is applied to the oldest unpaid charges{f.matter_id ? " on this matter" : " for this client"} first. It starts as “Pending verification” until checked.</p>
+      {err && <p className="text-sm text-destructive">{err}</p>}
+    </FormDialog>
+  );
+}
