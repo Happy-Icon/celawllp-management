@@ -22,6 +22,13 @@
       "when": 1793345470741,
       "tag": "0002_payment_evidence_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1793552683459,
+      "tag": "0003_litigation_billing_categories",
+      "breakpoints": true
     }
   ]
 }

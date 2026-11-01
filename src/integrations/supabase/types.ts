@@ -50,40 +50,52 @@ export type Database = {
       charges: {
         Row: {
           amount: number
+          category: string
           charge_date: string
           client_id: string
+          court_attendance_id: string | null
+          court_filing_id: string | null
           created_at: string
           created_by: string | null
           description: string
           due_date: string | null
           id: string
           matter_id: string | null
+          notes: string | null
           status: Database["public"]["Enums"]["charge_status"]
           updated_at: string
         }
         Insert: {
           amount: number
+          category?: string
           charge_date?: string
           client_id: string
+          court_attendance_id?: string | null
+          court_filing_id?: string | null
           created_at?: string
           created_by?: string | null
           description: string
           due_date?: string | null
           id?: string
           matter_id?: string | null
+          notes?: string | null
           status?: Database["public"]["Enums"]["charge_status"]
           updated_at?: string
         }
         Update: {
           amount?: number
+          category?: string
           charge_date?: string
           client_id?: string
+          court_attendance_id?: string | null
+          court_filing_id?: string | null
           created_at?: string
           created_by?: string | null
           description?: string
           due_date?: string | null
           id?: string
           matter_id?: string | null
+          notes?: string | null
           status?: Database["public"]["Enums"]["charge_status"]
           updated_at?: string
         }
@@ -93,6 +105,20 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "charges_court_attendance_id_fkey"
+            columns: ["court_attendance_id"]
+            isOneToOne: true
+            referencedRelation: "court_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "charges_court_filing_id_fkey"
+            columns: ["court_filing_id"]
+            isOneToOne: true
+            referencedRelation: "court_filings"
             referencedColumns: ["id"]
           },
           {
@@ -176,9 +202,11 @@ export type Database = {
           court: string | null
           created_at: string
           created_by: string | null
+          fee: number
           id: string
           matter_id: string
           next_date: string | null
+          notes: string | null
           outcome: string | null
           purpose: string
           scheduled_at: string
@@ -190,9 +218,11 @@ export type Database = {
           court?: string | null
           created_at?: string
           created_by?: string | null
+          fee?: number
           id?: string
           matter_id: string
           next_date?: string | null
+          notes?: string | null
           outcome?: string | null
           purpose?: string
           scheduled_at: string
@@ -204,9 +234,11 @@ export type Database = {
           court?: string | null
           created_at?: string
           created_by?: string | null
+          fee?: number
           id?: string
           matter_id?: string
           next_date?: string | null
+          notes?: string | null
           outcome?: string | null
           purpose?: string
           scheduled_at?: string
@@ -230,6 +262,63 @@ export type Database = {
           },
           {
             foreignKeyName: "court_attendances_matter_id_fkey"
+            columns: ["matter_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      court_filings: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string
+          fee: number
+          filed_on: string
+          id: string
+          matter_id: string
+          notes: string | null
+          receipt_mime: string | null
+          receipt_path: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description: string
+          fee?: number
+          filed_on?: string
+          id?: string
+          matter_id: string
+          notes?: string | null
+          receipt_mime?: string | null
+          receipt_path?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          fee?: number
+          filed_on?: string
+          id?: string
+          matter_id?: string
+          notes?: string | null
+          receipt_mime?: string | null
+          receipt_path?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "court_filings_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "court_filings_matter_id_fkey"
             columns: ["matter_id"]
             isOneToOne: false
             referencedRelation: "matters"
@@ -798,8 +887,11 @@ export type Database = {
           amount: number | null
           amount_paid: number | null
           balance: number | null
+          category: string | null
           charge_date: string | null
           client_id: string | null
+          court_attendance_id: string | null
+          court_filing_id: string | null
           created_at: string | null
           created_by: string | null
           description: string | null
@@ -807,6 +899,7 @@ export type Database = {
           id: string | null
           is_overdue: boolean | null
           matter_id: string | null
+          notes: string | null
           status: Database["public"]["Enums"]["charge_status"] | null
           updated_at: string | null
         }
@@ -816,6 +909,20 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "charges_court_attendance_id_fkey"
+            columns: ["court_attendance_id"]
+            isOneToOne: true
+            referencedRelation: "court_attendances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "charges_court_filing_id_fkey"
+            columns: ["court_filing_id"]
+            isOneToOne: true
+            referencedRelation: "court_filings"
             referencedColumns: ["id"]
           },
           {
@@ -845,6 +952,22 @@ export type Database = {
         Returns: boolean
       }
       is_firm_member: { Args: { _user_id: string }; Returns: boolean }
+      record_charge_payment: {
+        Args: {
+          _amount: number
+          _charge_id: string
+          _client_id: string
+          _evidence_mime: string
+          _evidence_path: string
+          _matter_id: string
+          _method: string
+          _notes: string
+          _paid_on: string
+          _reference: string
+          _request_id: string
+        }
+        Returns: Json
+      }
       record_payment: {
         Args: {
           _amount: number
