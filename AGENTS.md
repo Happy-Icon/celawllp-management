@@ -15,3 +15,4 @@
 - Money is `numeric(14,2)`; charge status is maintained by triggers on `payment_allocations`, and overdue is derived in the `charge_balances` view — never compute status in the client.
 - Dashboard numbers come from the `dashboard_stats()` SQL function; cards link to list routes via a `?filter=` search param.
 - Format money/dates only via `src/lib/format.ts` (KSh, Africa/Nairobi).
+- Payments are recorded only through the `record_payment()` SQL function (one transaction, idempotent on request_id, allocates oldest charges first); evidence files live in the private `documents` bucket under `payments/` and are opened only via short-lived signed URLs — why: prevents duplicates, over-allocation and public exposure.
