@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -142,7 +143,7 @@ export function MattersPage({ kind, filter }: { kind: Kind; filter?: string }) {
           emptyTitle="No matters here yet" emptyDescription="Open a new matter to get started."
           columns={[
             { key: "no", header: "No.", cell: (r) => <span className="font-mono text-xs">{r.matter_number}</span> },
-            { key: "title", header: "Matter", cell: (r) => <span className="font-medium">{r.title}</span> },
+            { key: "title", header: "Matter", cell: (r) => <Link to="/matters/$matterId" params={{ matterId: r.id }} className="font-medium text-primary hover:underline">{r.title}</Link> },
             { key: "client", header: "Client", cell: (r) => r.clients?.full_name ?? "—" },
             kind === "land"
               ? { key: "x", header: "Parcel · Title", cell: (r) => <span className="inline-flex items-center gap-2">{r.land_transactions?.parcel_number ?? "—"} {r.land_transactions && <StatusBadge status={r.land_transactions.title_status} />}</span> }
