@@ -13,11 +13,11 @@ import { PAYMENT_METHODS, methodFields, validateEvidence, validateReference } fr
 
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 type Client = { id: string; full_name: string; client_number: string | null };
-const blank = () => ({ client_id: "", matter_id: "", amount: "", paid_on: todayNairobi(), method: "mpesa", reference: "", notes: "" });
+const blank = (c = "", m = "") => ({ client_id: c, matter_id: m, amount: "", paid_on: todayNairobi(), method: "mpesa", reference: "", notes: "" });
 
-export function PaymentDialog({ clients, onDone }: { clients: Client[]; onDone: () => void }) {
+export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", chargeId, label = "Record payment", small }: { clients: Client[]; onDone: () => void; clientId?: string; matterId?: string; chargeId?: string; label?: string; small?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState(blank);
+  const [f, setF] = useState(() => blank(clientId, matterId));
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export function PaymentDialog({ clients, onDone }: { clients: Client[]; onDone: 
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const reset = () => { setF(blank()); setFile(null); setErr(null); requestId.current = crypto.randomUUID(); };
+  const reset = () => { setF(blank(clientId, matterId)); setFile(null); setErr(null); requestId.current = crypto.randomUUID(); };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -53,8 +53,8 @@ export function PaymentDialog({ clients, onDone }: { clients: Client[]; onDone: 
         const { error } = await supabase.storage.from("documents").upload(path, file, { contentType: file.type, upsert: false });
         if (error && !/exists/i.test(error.message)) throw error;
       }
-      const { data, error } = await supabase.rpc("record_payment", {
-        _request_id: requestId.current, _client_id: f.client_id, _matter_id: (f.matter_id || null) as string,
+      const { data, error } = await supabase.rpc("record_charge_payment", {
+        _request_id: requestId.current, _client_id: f.client_id, _matter_id: (f.matter_id || null) as string, _charge_id: (chargeId ?? null) as string,
         _amount: f.amount as unknown as number, _paid_on: f.paid_on, _method: f.method,
         _reference: (rules.showReference ? f.reference : null) as string, _notes: f.notes as string,
         _evidence_path: path as string, _evidence_mime: (file?.type ?? null) as string,
@@ -84,7 +84,7 @@ export function PaymentDialog({ clients, onDone }: { clients: Client[]; onDone: 
 
   return (
     <FormDialog open={open} onOpenChange={(o) => { setOpen(o); if (!o && !save.isPending) reset(); }} title="Record payment" busy={save.isPending} submitLabel="Record payment"
-      onSubmit={submit} trigger={<Button><Plus className="h-4 w-4" /> Record payment</Button>}>
+      onSubmit={submit} trigger={<Button size={small ? "sm" : "default"} variant={small ? "outline" : "default"}><Plus className="h-4 w-4" /> {label}</Button>}>
       <Field label="Client *">
         <select className={selectClass} value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value, matter_id: "" })}>
           <option value="">Select client…</option>
@@ -128,7 +128,7 @@ export function PaymentDialog({ clients, onDone }: { clients: Client[]; onDone: 
         )}
       </Field>
       <Field label="Notes"><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder={f.method === "mpesa" ? "e.g. Paid by client's brother from 0722…" : ""} /></Field>
-      <p className="text-xs text-muted-foreground">The payment is applied to the oldest unpaid charges{f.matter_id ? " on this matter" : " for this client"} first. It starts as “Pending verification” until checked.</p>
+      <p className="text-xs text-muted-foreground">{chargeId ? "Applied to the selected charge first; any extra goes to " : "The payment is applied to "}{chargeId ? "" : "the "}oldest unpaid charges{f.matter_id ? " on this matter" : " for this client"} first. It starts as “Pending verification” until checked.</p>
       {err && <p className="text-sm text-destructive">{err}</p>}
     </FormDialog>
   );
