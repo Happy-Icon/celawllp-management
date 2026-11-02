@@ -35,15 +35,14 @@ function MatterPage() {
   const q = useQuery({
     queryKey: ["matter", matterId],
     queryFn: async () => {
-      const [m, ch, att, fil, pay, docs] = await Promise.all([
+      const [m, ch, att, fil, docs] = await Promise.all([
         supabase.from("matters").select("*, clients(id, full_name, client_number), litigation_matters(*), land_transactions(*), advocate:profiles!matters_responsible_advocate_fkey(full_name)").eq("id", matterId).single(),
         supabase.from("charge_balances").select("*").eq("matter_id", matterId).order("charge_date"),
         supabase.from("court_attendances").select("*, lawyer:profiles!court_attendances_attending_advocate_fkey(full_name)").eq("matter_id", matterId).order("scheduled_at"),
         supabase.from("court_filings").select("*").eq("matter_id", matterId).order("filed_on"),
-        supabase.from("payments").select("id, receipt_number, paid_on, amount, method, verification_status, payment_allocations(amount, charge_id)").eq("client_id", "00000000-0000-0000-0000-000000000000"),
         supabase.from("documents").select("*").eq("matter_id", matterId).order("created_at", { ascending: false }),
       ]);
-      for (const r of [m, ch, att, fil, pay, docs]) if (r.error) throw r.error;
+      for (const r of [m, ch, att, fil, docs]) if (r.error) throw r.error;
       const chargeIds = (ch.data ?? []).map((c) => c.id!);
       const allocs = chargeIds.length
         ? await supabase.from("payment_allocations").select("amount, charge_id, created_at, payments(receipt_number, paid_on, method, verification_status)").in("charge_id", chargeIds).order("created_at")

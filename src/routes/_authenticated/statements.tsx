@@ -7,6 +7,7 @@ import { PageHeader, LoadingState, EmptyState } from "@/components/app/states";
 import { selectClass } from "@/components/app/form-dialog";
 import { Button } from "@/components/ui/button";
 import { fetchClients } from "@/lib/queries";
+import { categoryLabel } from "@/lib/charge-categories";
 import { formatDate, formatKsh } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/statements")({
@@ -22,13 +23,13 @@ function StatementsPage() {
     enabled: !!clientId,
     queryFn: async () => {
       const [c, p] = await Promise.all([
-        supabase.from("charges").select("id, charge_date, description, amount, status").eq("client_id", clientId).neq("status", "cancelled"),
+        supabase.from("charges").select("id, charge_date, description, amount, status, category, matters(matter_number)").eq("client_id", clientId).neq("status", "cancelled"),
         supabase.from("payments").select("id, paid_on, receipt_number, method, reference, amount").eq("client_id", clientId),
       ]);
       if (c.error) throw c.error;
       if (p.error) throw p.error;
       const lines = [
-        ...c.data.map((x) => ({ id: x.id, date: x.charge_date, desc: x.description, debit: Number(x.amount), credit: 0 })),
+        ...c.data.map((x) => ({ id: x.id, date: x.charge_date, desc: `${categoryLabel(x.category)}${x.matters?.matter_number ? ` (${x.matters.matter_number})` : ""}: ${x.description}`, debit: Number(x.amount), credit: 0 })),
         ...p.data.map((x) => ({ id: x.id, date: x.paid_on, desc: `Payment ${x.receipt_number}${x.reference ? ` (${x.reference})` : ""}`, debit: 0, credit: Number(x.amount) })),
       ].sort((a, b) => a.date.localeCompare(b.date));
       let bal = 0;
