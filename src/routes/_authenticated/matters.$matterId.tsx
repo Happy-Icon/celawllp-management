@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { errMsg, fetchProfiles } from "@/lib/queries";
 import { formatDate, formatDateTime, formatKsh, todayNairobi } from "@/lib/format";
-import { categoryLabel, matterTotals, validateOtherExpense } from "@/lib/charge-categories";
+import { categoriesForMatter, categoryLabel, matterTotals, validateOtherExpense } from "@/lib/charge-categories";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/matters/$matterId")({
@@ -64,7 +64,7 @@ function MatterPage() {
   const totals = matterTotals(charges.map((c) => ({ category: c.category!, amount: c.amount!, amount_paid: c.amount_paid!, status: c.status! })));
   const instruction = charges.find((c) => c.category === "instruction_fee" && c.status !== "cancelled");
   const chargeFor = (key: "court_attendance_id" | "court_filing_id", id: string) => charges.find((c) => c[key] === id);
-  const others = charges.filter((c) => c.category === "other");
+  const others = charges.filter((c) => !["instruction_fee", "attendance_fee", "filing_fee"].includes(c.category ?? ""));
   const lit = matter.litigation_matters;
   const payBtn = (c: (typeof charges)[number]) => c.status === "pending" || c.status === "partially_paid"
     ? <PaymentDialog small label="Pay" clients={[client]} clientId={client.id} matterId={matterId} chargeId={c.id!} onDone={refresh} /> : null;
@@ -122,10 +122,10 @@ function MatterPage() {
         </>
       )}
 
-      <Section title="Other expenses" desc={`Total other expenses: ${formatKsh(totals.byCategory.other ?? 0)}`}
-        action={<OtherExpenseDialog matterId={matterId} clientId={client.id} onDone={refresh} />}>
-        <Table head={["Date", "Explanation", "Amount", "Due", "Payment", ""]} empty="No other expenses."
-          rows={others.map((c) => [c.id!, formatDate(c.charge_date), <span key="d">{c.description}{c.notes ? <span className="block text-xs text-muted-foreground">{c.notes}</span> : null}</span>, formatKsh(c.amount), c.due_date ? formatDate(c.due_date) : "—", chargeCell(c), payBtn(c)])} />
+      <Section title={isLit ? "Other expenses" : "Service & expense charges"} desc={isLit ? `Total other expenses: ${formatKsh(totals.byCategory.other ?? 0)}` : "Land service fees and explained other expenses for this transaction."}
+        action={<OtherExpenseDialog matterId={matterId} clientId={client.id} mtype={matter.matter_type} onDone={refresh} />}>
+        <Table head={["Date", "Category", "Explanation", "Amount", "Due", "Payment", ""]} empty="No expenses or service charges yet."
+          rows={others.map((c) => [c.id!, formatDate(c.charge_date), categoryLabel(c.category), <span key="d">{c.description}{c.notes ? <span className="block text-xs text-muted-foreground">{c.notes}</span> : null}</span>, formatKsh(c.amount), c.due_date ? formatDate(c.due_date) : "—", chargeCell(c), payBtn(c)])} />
       </Section>
 
       <Section title="All charges on this matter" desc="Every billing item, as held in Billing & Payments.">
