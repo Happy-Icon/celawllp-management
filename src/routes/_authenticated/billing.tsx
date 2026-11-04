@@ -1,19 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { toast } from "sonner";
-import { Plus, FileImage, Check, X } from "lucide-react";
+import { FileImage, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
 import { DataTable } from "@/components/app/data-table";
 import { StatusBadge } from "@/components/app/status-badge";
-import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
 import { PaymentDialog } from "@/components/app/payment-dialog";
+import { ChargeDialog } from "@/components/app/charge-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { fetchClients, filterSearch, errMsg } from "@/lib/queries";
 import { formatDate, formatKsh } from "@/lib/format";
 import { methodLabel } from "@/lib/payment-rules";
+import { categoryLabel } from "@/lib/charge-categories";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/billing")({
@@ -21,8 +20,6 @@ export const Route = createFileRoute("/_authenticated/billing")({
   head: () => ({ meta: [{ title: "Billing & Payments — C&E" }, { name: "description", content: "Charges, payments and balances." }] }),
   component: BillingPage,
 });
-
-const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 
 function BillingPage() {
   const { filter } = Route.useSearch();
