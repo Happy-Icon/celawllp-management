@@ -1,19 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { toast } from "sonner";
-import { Plus, FileImage, Check, X } from "lucide-react";
+import { FileImage, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
 import { DataTable } from "@/components/app/data-table";
 import { StatusBadge } from "@/components/app/status-badge";
-import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
 import { PaymentDialog } from "@/components/app/payment-dialog";
+import { ChargeDialog } from "@/components/app/charge-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { fetchClients, filterSearch, errMsg } from "@/lib/queries";
 import { formatDate, formatKsh } from "@/lib/format";
 import { methodLabel } from "@/lib/payment-rules";
+import { categoryLabel } from "@/lib/charge-categories";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/billing")({
@@ -21,8 +20,6 @@ export const Route = createFileRoute("/_authenticated/billing")({
   head: () => ({ meta: [{ title: "Billing & Payments — C&E" }, { name: "description", content: "Charges, payments and balances." }] }),
   component: BillingPage,
 });
-
-const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 
 function BillingPage() {
   const { filter } = Route.useSearch();
@@ -47,20 +44,6 @@ function BillingPage() {
   const clientName = (id: string | null) => clients.data?.find((c) => c.id === id)?.full_name ?? "—";
   const refresh = () => ["charges", "payments", "dashboard-stats"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
-  // New charge
-  const [cOpen, setCOpen] = useState(false);
-  const [cf, setCf] = useState({ client_id: "", description: "", amount: "", due_date: "" });
-  const [cErr, setCErr] = useState<string | null>(null);
-  const addCharge = useMutation({
-    mutationFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { error } = await supabase.from("charges").insert({ client_id: cf.client_id, description: cf.description.trim(), amount: cf.amount as unknown as number, due_date: cf.due_date || null, created_by: user?.id });
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success("Charge added"); refresh(); setCOpen(false); setCf({ client_id: "", description: "", amount: "", due_date: "" }); },
-    onError: (e) => toast.error(errMsg(e)),
-  });
-
   const me = useCurrentUser();
   const canVerify = !!me.data?.roles.some((r) => r === "admin" || r === "advocate");
   const openEvidence = async (path: string) => {
@@ -81,29 +64,12 @@ function BillingPage() {
   if (filter === "outstanding") rows = rows.filter((r) => r.status === "pending" || r.status === "partially_paid");
   if (filter === "overdue") rows = rows.filter((r) => r.is_overdue);
 
-  const clientSelect = (value: string, onChange: (v: string) => void) => (
-    <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Select client…</option>
-      {clients.data?.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.client_number})</option>)}
-    </select>
-  );
-
   return (
     <div className="space-y-10">
       <div>
         <PageHeader title="Billing & Payments" description={filter ? `Filtered: ${filter}` : "Billing register and payment history."}
           actions={<>
-            <FormDialog open={cOpen} onOpenChange={setCOpen} title="New charge" busy={addCharge.isPending}
-              onSubmit={() => { setCErr(null); if (!cf.client_id) return setCErr("Select a client."); if (!cf.description.trim()) return setCErr("Enter a description."); if (!AMOUNT.test(cf.amount) || Number(cf.amount) <= 0) return setCErr("Enter a valid amount, e.g. 25000.00"); addCharge.mutate(); }}
-              trigger={<Button variant="outline"><Plus className="h-4 w-4" /> New charge</Button>}>
-              <Field label="Client *">{clientSelect(cf.client_id, (v) => setCf({ ...cf, client_id: v }))}</Field>
-              <Field label="Description *"><Input value={cf.description} onChange={(e) => setCf({ ...cf, description: e.target.value })} placeholder="Legal fees — sale agreement" /></Field>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Amount (KSh) *"><Input inputMode="decimal" value={cf.amount} onChange={(e) => setCf({ ...cf, amount: e.target.value })} /></Field>
-                <Field label="Due date"><Input type="date" value={cf.due_date} onChange={(e) => setCf({ ...cf, due_date: e.target.value })} /></Field>
-              </div>
-              {cErr && <p className="text-sm text-destructive">{cErr}</p>}
-            </FormDialog>
+            <ChargeDialog clients={clients.data ?? []} onDone={refresh} />
             <PaymentDialog clients={clients.data ?? []} onDone={refresh} />
           </>} />
         {charges.isLoading ? <LoadingState /> : charges.error ? <ErrorState error={charges.error} onRetry={() => charges.refetch()} /> : (
@@ -112,6 +78,7 @@ function BillingPage() {
             columns={[
               { key: "date", header: "Date", cell: (r) => formatDate(r.charge_date) },
               { key: "client", header: "Client", cell: (r) => clientName(r.client_id) },
+              { key: "cat", header: "Category", cell: (r) => categoryLabel(r.category), hideOnMobile: true },
               { key: "desc", header: "Description", cell: (r) => r.description, hideOnMobile: true },
               { key: "amt", header: "Amount", className: "text-right", cell: (r) => formatKsh(r.amount) },
               { key: "bal", header: "Balance", className: "text-right", cell: (r) => <span className="font-medium">{formatKsh(r.balance)}</span> },

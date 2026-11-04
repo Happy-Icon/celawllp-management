@@ -7,72 +7,106 @@ import { PageHeader, LoadingState, EmptyState } from "@/components/app/states";
 import { selectClass } from "@/components/app/form-dialog";
 import { Button } from "@/components/ui/button";
 import { fetchClients } from "@/lib/queries";
-import { categoryLabel } from "@/lib/charge-categories";
 import { formatDate, formatKsh } from "@/lib/format";
+import { buildStatement } from "@/lib/statement";
 
 export const Route = createFileRoute("/_authenticated/statements")({
+  validateSearch: (s: Record<string, unknown>): { client?: string } => ({ client: typeof s.client === "string" ? s.client : undefined }),
   head: () => ({ meta: [{ title: "Statements & Reports — C&E" }, { name: "description", content: "Client statements of account." }] }),
   component: StatementsPage,
 });
 
 function StatementsPage() {
+  const search = Route.useSearch();
   const clients = useQuery({ queryKey: ["clients"], queryFn: fetchClients });
-  const [clientId, setClientId] = useState("");
+  const [clientId, setClientId] = useState(search.client ?? "");
+  const [matterId, setMatterId] = useState("");
+
   const st = useQuery({
     queryKey: ["statement", clientId],
     enabled: !!clientId,
     queryFn: async () => {
-      const [c, p] = await Promise.all([
-        supabase.from("charges").select("id, charge_date, description, amount, status, category, matters(matter_number)").eq("client_id", clientId).neq("status", "cancelled"),
-        supabase.from("payments").select("id, paid_on, receipt_number, method, reference, amount").eq("client_id", clientId),
+      const [c, p, m] = await Promise.all([
+        supabase.from("charges").select("id, charge_date, description, amount, status, category, matter_id").eq("client_id", clientId),
+        supabase.from("payments").select("id, paid_on, receipt_number, reference, amount").eq("client_id", clientId),
+        supabase.from("matters").select("id, matter_number, title, matter_type").eq("client_id", clientId).order("matter_number"),
       ]);
       if (c.error) throw c.error;
       if (p.error) throw p.error;
-      const lines = [
-        ...c.data.map((x) => ({ id: x.id, date: x.charge_date, desc: `${categoryLabel(x.category)}${x.matters?.matter_number ? ` (${x.matters.matter_number})` : ""}: ${x.description}`, debit: Number(x.amount), credit: 0 })),
-        ...p.data.map((x) => ({ id: x.id, date: x.paid_on, desc: `Payment ${x.receipt_number}${x.reference ? ` (${x.reference})` : ""}`, debit: 0, credit: Number(x.amount) })),
-      ].sort((a, b) => a.date.localeCompare(b.date));
-      let bal = 0;
-      return lines.map((l) => ({ ...l, balance: (bal = Math.round((bal + l.debit - l.credit) * 100) / 100) }));
+      if (m.error) throw m.error;
+      const payIds = (p.data ?? []).map((x) => x.id);
+      const allocs = payIds.length
+        ? await supabase.from("payment_allocations").select("payment_id, charge_id, amount").in("payment_id", payIds)
+        : { data: [], error: null };
+      if (allocs.error) throw allocs.error;
+      return buildStatement(c.data ?? [], p.data ?? [], allocs.data ?? [], m.data ?? []);
     },
   });
+
   const client = clients.data?.find((c) => c.id === clientId);
-  const totals = (st.data ?? []).reduce((a, l) => ({ d: a.d + l.debit, c: a.c + l.credit }), { d: 0, c: 0 });
+  const groups = (st.data ?? []).filter((g) => !matterId || g.key === matterId);
+  const totals = groups.reduce((a, g) => ({ d: a.d + g.debit, c: a.c + g.credit }), { d: 0, c: 0 });
+  const mattersInStatement = (st.data ?? []).filter((g) => g.matter);
 
   return (
     <div>
       <div className="no-print">
-        <PageHeader title="Statements & Reports" description="Generate a printable statement of account."
+        <PageHeader title="Statements & Reports" description="Generate a printable statement of account, consolidated or per matter."
           actions={client && st.data ? <Button onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button> : undefined} />
-        <select className={`${selectClass} mb-6 max-w-md bg-card`} value={clientId} onChange={(e) => setClientId(e.target.value)}>
-          <option value="">Select client…</option>
-          {clients.data?.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.client_number})</option>)}
-        </select>
+        <div className="mb-6 flex max-w-2xl flex-wrap gap-3">
+          <select aria-label="Client" className={`${selectClass} max-w-md flex-1 bg-card`} value={clientId} onChange={(e) => { setClientId(e.target.value); setMatterId(""); }}>
+            <option value="">Select client…</option>
+            {clients.data?.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.client_number})</option>)}
+          </select>
+          <select aria-label="Matter" className={`${selectClass} max-w-xs flex-1 bg-card`} value={matterId} onChange={(e) => setMatterId(e.target.value)} disabled={!clientId}>
+            <option value="">All matters (consolidated)</option>
+            {mattersInStatement.map((g) => <option key={g.key} value={g.key}>{g.matter!.matter_number} — {g.matter!.title}</option>)}
+          </select>
+        </div>
       </div>
-      {!clientId ? <EmptyState title="Choose a client" description="Their charges and payments appear as a running statement." /> :
+      {!clientId ? <EmptyState title="Choose a client" description="Their charges and payments appear as a running statement, grouped by matter." /> :
         st.isLoading ? <LoadingState /> : (
         <div className="rounded-lg border bg-card p-6 shadow-card sm:p-10">
           <div className="flex flex-wrap justify-between gap-4 border-b pb-6">
-            <div><h2 className="text-2xl font-semibold">C&amp;E Advocates</h2><p className="text-sm text-muted-foreground">Statement of account</p></div>
+            <div><h2 className="text-2xl font-semibold">C&amp;E Advocates</h2><p className="text-sm text-muted-foreground">{matterId ? "Matter statement of account" : "Consolidated statement of account"}</p></div>
             <div className="text-sm sm:text-right">
               <p className="font-medium">{client?.full_name}</p>
               <p className="text-muted-foreground">{client?.client_number}{client?.postal_address ? ` · ${client.postal_address}` : ""}</p>
               <p className="text-muted-foreground">Printed {formatDate(new Date())}</p>
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="mt-4 w-full text-sm">
-              <thead className="text-left text-xs uppercase text-muted-foreground"><tr><th className="py-2">Date</th><th>Details</th><th className="text-right">Charges</th><th className="text-right">Payments</th><th className="text-right">Balance</th></tr></thead>
-              <tbody className="divide-y">
-                {st.data?.map((l) => (
-                  <tr key={l.id}><td className="py-2 whitespace-nowrap">{formatDate(l.date)}</td><td>{l.desc}</td>
-                    <td className="text-right">{l.debit ? formatKsh(l.debit) : ""}</td><td className="text-right">{l.credit ? formatKsh(l.credit) : ""}</td><td className="text-right">{formatKsh(l.balance)}</td></tr>
-                ))}
-                {st.data?.length === 0 && <tr><td colSpan={5} className="py-6 text-center text-muted-foreground">No transactions.</td></tr>}
-              </tbody>
-              <tfoot className="border-t-2 font-medium"><tr><td className="py-3" colSpan={2}>Totals</td><td className="text-right">{formatKsh(totals.d)}</td><td className="text-right">{formatKsh(totals.c)}</td><td className="text-right">{formatKsh(totals.d - totals.c)}</td></tr></tfoot>
-            </table>
-          </div>
+
+          {groups.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No transactions.</p>}
+          {groups.map((g) => (
+            <div key={g.key} className="mt-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b pb-1">
+                <h3 className="font-semibold">
+                  {g.matter ? <>{g.matter.matter_number} — {g.matter.title} <span className="text-sm font-normal capitalize text-muted-foreground">({g.matter.matter_type})</span></> : "Account-level (unallocated)"}
+                </h3>
+                <p className="text-sm text-muted-foreground">Balance: <span className="font-medium text-foreground">{formatKsh(g.balance)}</span></p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="mt-2 w-full text-sm">
+                  <thead className="text-left text-xs uppercase text-muted-foreground"><tr><th className="py-2">Date</th><th>Details</th><th className="text-right">Charges</th><th className="text-right">Payments</th><th className="text-right">Balance</th></tr></thead>
+                  <tbody className="divide-y">
+                    {g.lines.map((l) => (
+                      <tr key={l.id}><td className="py-2 whitespace-nowrap">{formatDate(l.date)}</td><td>{l.desc}</td>
+                        <td className="text-right">{l.debit ? formatKsh(l.debit) : ""}</td><td className="text-right">{l.credit ? formatKsh(l.credit) : ""}</td><td className="text-right">{formatKsh(l.balance)}</td></tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t font-medium"><tr><td className="py-2" colSpan={2}>Matter totals</td><td className="text-right">{formatKsh(g.debit)}</td><td className="text-right">{formatKsh(g.credit)}</td><td className="text-right">{formatKsh(g.balance)}</td></tr></tfoot>
+                </table>
+              </div>
+            </div>
+          ))}
+
+          {groups.length > 0 && (
+            <div className="mt-8 border-t-2 pt-3">
+              <table className="w-full text-sm font-semibold">
+                <tbody><tr><td className="py-1">Account totals</td><td className="text-right">Charged {formatKsh(totals.d)}</td><td className="text-right">Paid {formatKsh(totals.c)}</td><td className="text-right">Outstanding {formatKsh(totals.d - totals.c)}</td></tr></tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

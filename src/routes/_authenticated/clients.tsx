@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
@@ -93,7 +93,7 @@ function ClientsPage() {
           emptyTitle="No clients yet" emptyDescription="Register your first client to start opening matters."
           columns={[
             { key: "no", header: "No.", cell: (r) => <span className="font-mono text-xs">{r.client_number}</span> },
-            { key: "name", header: "Name", cell: (r) => <span className="font-medium">{r.full_name}</span> },
+            { key: "name", header: "Name", cell: (r) => <Link to="/clients/$clientId" params={{ clientId: r.id }} className="font-medium text-primary hover:underline">{r.full_name}</Link> },
             { key: "type", header: "Type", cell: (r) => <span className="capitalize">{r.client_type}</span>, hideOnMobile: true },
             { key: "phone", header: "Phone", cell: (r) => r.phone ?? "—" },
             { key: "email", header: "Email", cell: (r) => r.email ?? "—", hideOnMobile: true },

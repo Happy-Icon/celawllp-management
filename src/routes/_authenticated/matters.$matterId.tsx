@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { errMsg, fetchProfiles } from "@/lib/queries";
 import { formatDate, formatDateTime, formatKsh, todayNairobi } from "@/lib/format";
-import { categoryLabel, matterTotals, validateOtherExpense } from "@/lib/charge-categories";
+import { categoriesForMatter, categoryLabel, matterTotals, validateOtherExpense } from "@/lib/charge-categories";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/matters/$matterId")({
@@ -64,7 +64,7 @@ function MatterPage() {
   const totals = matterTotals(charges.map((c) => ({ category: c.category!, amount: c.amount!, amount_paid: c.amount_paid!, status: c.status! })));
   const instruction = charges.find((c) => c.category === "instruction_fee" && c.status !== "cancelled");
   const chargeFor = (key: "court_attendance_id" | "court_filing_id", id: string) => charges.find((c) => c[key] === id);
-  const others = charges.filter((c) => c.category === "other");
+  const others = charges.filter((c) => !["instruction_fee", "attendance_fee", "filing_fee"].includes(c.category ?? ""));
   const lit = matter.litigation_matters;
   const payBtn = (c: (typeof charges)[number]) => c.status === "pending" || c.status === "partially_paid"
     ? <PaymentDialog small label="Pay" clients={[client]} clientId={client.id} matterId={matterId} chargeId={c.id!} onDone={refresh} /> : null;
@@ -122,10 +122,10 @@ function MatterPage() {
         </>
       )}
 
-      <Section title="Other expenses" desc={`Total other expenses: ${formatKsh(totals.byCategory.other ?? 0)}`}
-        action={<OtherExpenseDialog matterId={matterId} clientId={client.id} onDone={refresh} />}>
-        <Table head={["Date", "Explanation", "Amount", "Due", "Payment", ""]} empty="No other expenses."
-          rows={others.map((c) => [c.id!, formatDate(c.charge_date), <span key="d">{c.description}{c.notes ? <span className="block text-xs text-muted-foreground">{c.notes}</span> : null}</span>, formatKsh(c.amount), c.due_date ? formatDate(c.due_date) : "—", chargeCell(c), payBtn(c)])} />
+      <Section title={isLit ? "Other expenses" : "Service & expense charges"} desc={isLit ? `Total other expenses: ${formatKsh(totals.byCategory.other ?? 0)}` : "Land service fees and explained other expenses for this transaction."}
+        action={<OtherExpenseDialog matterId={matterId} clientId={client.id} mtype={matter.matter_type} onDone={refresh} />}>
+        <Table head={["Date", "Category", "Explanation", "Amount", "Due", "Payment", ""]} empty="No expenses or service charges yet."
+          rows={others.map((c) => [c.id!, formatDate(c.charge_date), categoryLabel(c.category), <span key="d">{c.description}{c.notes ? <span className="block text-xs text-muted-foreground">{c.notes}</span> : null}</span>, formatKsh(c.amount), c.due_date ? formatDate(c.due_date) : "—", chargeCell(c), payBtn(c)])} />
       </Section>
 
       <Section title="All charges on this matter" desc="Every billing item, as held in Billing & Payments.">
@@ -268,7 +268,7 @@ function FilingDialog({ matterId, clientId, onDone }: { matterId: string; client
   );
 }
 
-function OtherExpenseDialog({ matterId, clientId, onDone }: { matterId: string; clientId: string; onDone: () => void }) {
+function OtherExpenseDialog({ matterId, clientId, mtype, onDone }: { matterId: string; clientId: string; mtype: "land" | "litigation"; onDone: () => void }) {
   const blank = { category: "other", on: todayNairobi(), explain: "", amount: "", due: "", notes: "" };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(blank);
@@ -276,12 +276,14 @@ function OtherExpenseDialog({ matterId, clientId, onDone }: { matterId: string; 
   const save = useSave(async () => {
     const { error } = await supabase.from("charges").insert({ client_id: clientId, matter_id: matterId, category: f.category, description: f.explain.trim(), amount: f.amount as unknown as number, charge_date: f.on, due_date: f.due || null, notes: f.notes.trim() || null, created_by: await uid() });
     if (error) throw error;
-  }, "Expense recorded", () => { setOpen(false); setF(blank); onDone(); });
+  }, "Charge recorded", () => { setOpen(false); setF(blank); onDone(); });
   return (
     <FormDialog open={open} onOpenChange={setOpen} title="Add expense or charge" busy={save.isPending} trigger={<Button size="sm"><Plus className="h-4 w-4" /> Add expense</Button>}
       onSubmit={() => { setErr(null); const v = f.category === "other" ? validateOtherExpense(f.explain) : f.explain.trim() ? null : "Enter a description."; if (v) return setErr(v); if (!okAmount(f.amount)) return setErr("Enter a valid amount."); save.mutate(); }}>
-      <Field label="Category *"><select aria-label="Category" className={selectClass} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="other">Other</option><option value="general">General charge</option></select></Field>
-      <Field label={f.category === "other" ? "Explain Other Expense *" : "Description *"}><Textarea aria-label={f.category === "other" ? "Explain Other Expense" : "Description"} rows={2} value={f.explain} onChange={(e) => setF({ ...f, explain: e.target.value })} /></Field>
+      <Field label="Category *"><select aria-label="Category" className={selectClass} value={f.category} onChange={(e) => { const c = e.target.value; setF({ ...f, category: c, explain: c !== "other" && !f.explain ? categoryLabel(c) : f.explain }); }}>
+        {categoriesForMatter(mtype).filter((c) => c !== "instruction_fee" && c !== "attendance_fee" && c !== "filing_fee").map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+      </select></Field>
+      <Field label={f.category === "other" ? "Explain Other Service/Expense *" : "Description *"}><Textarea aria-label={f.category === "other" ? "Explain Other Service/Expense" : "Description"} rows={2} value={f.explain} onChange={(e) => setF({ ...f, explain: e.target.value })} /></Field>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Date *"><Input type="date" value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} /></Field>
         <Field label="Amount (KSh) *"><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
