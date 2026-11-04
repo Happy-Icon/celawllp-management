@@ -71,6 +71,6 @@ describe("client statement grouping", () => {
     const groups = buildStatement(charges, [{ id: "p9", paid_on: "2026-03-01", receipt_number: "RCP-0009", reference: null, amount: 5000 }], [], matters);
     const account = groups.find((g) => g.key === "account")!;
     expect(account.credit).toBe(5000);
-    expect(account.lines[0].desc).toMatch(/unallocated credit/);
+    expect(account.lines[0]?.desc).toMatch(/unallocated credit/);
   });
 });

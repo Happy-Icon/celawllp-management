@@ -31,7 +31,7 @@ function ClientPage() {
         supabase.from("payments").select("*, matters(matter_number, title)").eq("client_id", clientId).order("paid_on", { ascending: false }),
       ]);
       for (const r of [c, m, ch, p]) if (r.error) throw r.error;
-      return { client: c.data, matters: m.data ?? [], charges: ch.data ?? [], payments: p.data ?? [] };
+      return { client: c.data!, matters: m.data ?? [], charges: ch.data ?? [], payments: p.data ?? [] };
     },
   });
   const refresh = () => ["client", "clients", "charges", "payments", "dashboard-stats"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
