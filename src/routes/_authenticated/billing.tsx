@@ -69,17 +69,7 @@ function BillingPage() {
       <div>
         <PageHeader title="Billing & Payments" description={filter ? `Filtered: ${filter}` : "Billing register and payment history."}
           actions={<>
-            <FormDialog open={cOpen} onOpenChange={setCOpen} title="New charge" busy={addCharge.isPending}
-              onSubmit={() => { setCErr(null); if (!cf.client_id) return setCErr("Select a client."); if (!cf.description.trim()) return setCErr("Enter a description."); if (!AMOUNT.test(cf.amount) || Number(cf.amount) <= 0) return setCErr("Enter a valid amount, e.g. 25000.00"); addCharge.mutate(); }}
-              trigger={<Button variant="outline"><Plus className="h-4 w-4" /> New charge</Button>}>
-              <Field label="Client *">{clientSelect(cf.client_id, (v) => setCf({ ...cf, client_id: v }))}</Field>
-              <Field label="Description *"><Input value={cf.description} onChange={(e) => setCf({ ...cf, description: e.target.value })} placeholder="Legal fees — sale agreement" /></Field>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Amount (KSh) *"><Input inputMode="decimal" value={cf.amount} onChange={(e) => setCf({ ...cf, amount: e.target.value })} /></Field>
-                <Field label="Due date"><Input type="date" value={cf.due_date} onChange={(e) => setCf({ ...cf, due_date: e.target.value })} /></Field>
-              </div>
-              {cErr && <p className="text-sm text-destructive">{cErr}</p>}
-            </FormDialog>
+            <ChargeDialog clients={clients.data ?? []} onDone={refresh} />
             <PaymentDialog clients={clients.data ?? []} onDone={refresh} />
           </>} />
         {charges.isLoading ? <LoadingState /> : charges.error ? <ErrorState error={charges.error} onRetry={() => charges.refetch()} /> : (
@@ -88,6 +78,7 @@ function BillingPage() {
             columns={[
               { key: "date", header: "Date", cell: (r) => formatDate(r.charge_date) },
               { key: "client", header: "Client", cell: (r) => clientName(r.client_id) },
+              { key: "cat", header: "Category", cell: (r) => categoryLabel(r.category), hideOnMobile: true },
               { key: "desc", header: "Description", cell: (r) => r.description, hideOnMobile: true },
               { key: "amt", header: "Amount", className: "text-right", cell: (r) => formatKsh(r.amount) },
               { key: "bal", header: "Balance", className: "text-right", cell: (r) => <span className="font-medium">{formatKsh(r.balance)}</span> },
