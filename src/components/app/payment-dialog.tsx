@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { errMsg } from "@/lib/queries";
 import { formatKsh, todayNairobi } from "@/lib/format";
+import { categoryLabel } from "@/lib/charge-categories";
 import { PAYMENT_METHODS, methodFields, validateEvidence, validateReference } from "@/lib/payment-rules";
 
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
@@ -18,6 +19,7 @@ const blank = (c = "", m = "") => ({ client_id: c, matter_id: m, amount: "", pai
 export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", chargeId, label = "Record payment", small }: { clients: Client[]; onDone: () => void; clientId?: string; matterId?: string; chargeId?: string; label?: string; small?: boolean }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(() => blank(clientId, matterId));
+  const [selCharge, setSelCharge] = useState<string>(chargeId ?? "auto");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -34,6 +36,18 @@ export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", c
       return data;
     },
   });
+
+  const outstanding = useQuery({
+    queryKey: ["outstanding-charges", f.client_id],
+    enabled: !!f.client_id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("charge_balances").select("*")
+        .eq("client_id", f.client_id).in("status", ["pending", "partially_paid"]).order("charge_date");
+      if (error) throw error;
+      return data;
+    },
+  });
+  const openCharges = (outstanding.data ?? []).filter((c) => !f.matter_id || c.matter_id === f.matter_id || c.id === chargeId);
 
   useEffect(() => {
     if (!file || !file.type.startsWith("image/")) { setPreview(null); return; }
