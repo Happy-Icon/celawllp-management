@@ -56,7 +56,7 @@ export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", c
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const reset = () => { setF(blank(clientId, matterId)); setFile(null); setErr(null); requestId.current = crypto.randomUUID(); };
+  const reset = () => { setF(blank(clientId, matterId)); setSelCharge(chargeId ?? "auto"); setFile(null); setErr(null); requestId.current = crypto.randomUUID(); };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -68,7 +68,8 @@ export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", c
         if (error && !/exists/i.test(error.message)) throw error;
       }
       const { data, error } = await supabase.rpc("record_charge_payment", {
-        _request_id: requestId.current, _client_id: f.client_id, _matter_id: (f.matter_id || null) as string, _charge_id: (chargeId ?? null) as string,
+        _request_id: requestId.current, _client_id: f.client_id, _matter_id: (f.matter_id || null) as string,
+        _charge_id: (chargeId ?? (selCharge !== "auto" ? selCharge : null)) as string,
         _amount: f.amount as unknown as number, _paid_on: f.paid_on, _method: f.method,
         _reference: (rules.showReference ? f.reference : null) as string, _notes: f.notes as string,
         _evidence_path: path as string, _evidence_mime: (file?.type ?? null) as string,
