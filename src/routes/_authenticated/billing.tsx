@@ -44,20 +44,6 @@ function BillingPage() {
   const clientName = (id: string | null) => clients.data?.find((c) => c.id === id)?.full_name ?? "—";
   const refresh = () => ["charges", "payments", "dashboard-stats"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
-  // New charge
-  const [cOpen, setCOpen] = useState(false);
-  const [cf, setCf] = useState({ client_id: "", description: "", amount: "", due_date: "" });
-  const [cErr, setCErr] = useState<string | null>(null);
-  const addCharge = useMutation({
-    mutationFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      const { error } = await supabase.from("charges").insert({ client_id: cf.client_id, description: cf.description.trim(), amount: cf.amount as unknown as number, due_date: cf.due_date || null, created_by: user?.id });
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success("Charge added"); refresh(); setCOpen(false); setCf({ client_id: "", description: "", amount: "", due_date: "" }); },
-    onError: (e) => toast.error(errMsg(e)),
-  });
-
   const me = useCurrentUser();
   const canVerify = !!me.data?.roles.some((r) => r === "admin" || r === "advocate");
   const openEvidence = async (path: string) => {
@@ -77,13 +63,6 @@ function BillingPage() {
   let rows = charges.data ?? [];
   if (filter === "outstanding") rows = rows.filter((r) => r.status === "pending" || r.status === "partially_paid");
   if (filter === "overdue") rows = rows.filter((r) => r.is_overdue);
-
-  const clientSelect = (value: string, onChange: (v: string) => void) => (
-    <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Select client…</option>
-      {clients.data?.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.client_number})</option>)}
-    </select>
-  );
 
   return (
     <div className="space-y-10">
