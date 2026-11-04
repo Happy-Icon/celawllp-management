@@ -268,7 +268,7 @@ function FilingDialog({ matterId, clientId, onDone }: { matterId: string; client
   );
 }
 
-function OtherExpenseDialog({ matterId, clientId, onDone }: { matterId: string; clientId: string; onDone: () => void }) {
+function OtherExpenseDialog({ matterId, clientId, mtype, onDone }: { matterId: string; clientId: string; mtype: "land" | "litigation"; onDone: () => void }) {
   const blank = { category: "other", on: todayNairobi(), explain: "", amount: "", due: "", notes: "" };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(blank);
@@ -276,12 +276,14 @@ function OtherExpenseDialog({ matterId, clientId, onDone }: { matterId: string; 
   const save = useSave(async () => {
     const { error } = await supabase.from("charges").insert({ client_id: clientId, matter_id: matterId, category: f.category, description: f.explain.trim(), amount: f.amount as unknown as number, charge_date: f.on, due_date: f.due || null, notes: f.notes.trim() || null, created_by: await uid() });
     if (error) throw error;
-  }, "Expense recorded", () => { setOpen(false); setF(blank); onDone(); });
+  }, "Charge recorded", () => { setOpen(false); setF(blank); onDone(); });
   return (
     <FormDialog open={open} onOpenChange={setOpen} title="Add expense or charge" busy={save.isPending} trigger={<Button size="sm"><Plus className="h-4 w-4" /> Add expense</Button>}
       onSubmit={() => { setErr(null); const v = f.category === "other" ? validateOtherExpense(f.explain) : f.explain.trim() ? null : "Enter a description."; if (v) return setErr(v); if (!okAmount(f.amount)) return setErr("Enter a valid amount."); save.mutate(); }}>
-      <Field label="Category *"><select aria-label="Category" className={selectClass} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="other">Other</option><option value="general">General charge</option></select></Field>
-      <Field label={f.category === "other" ? "Explain Other Expense *" : "Description *"}><Textarea aria-label={f.category === "other" ? "Explain Other Expense" : "Description"} rows={2} value={f.explain} onChange={(e) => setF({ ...f, explain: e.target.value })} /></Field>
+      <Field label="Category *"><select aria-label="Category" className={selectClass} value={f.category} onChange={(e) => { const c = e.target.value; setF({ ...f, category: c, explain: c !== "other" && !f.explain ? categoryLabel(c) : f.explain }); }}>
+        {categoriesForMatter(mtype).filter((c) => c !== "instruction_fee" && c !== "attendance_fee" && c !== "filing_fee").map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+      </select></Field>
+      <Field label={f.category === "other" ? "Explain Other Service/Expense *" : "Description *"}><Textarea aria-label={f.category === "other" ? "Explain Other Service/Expense" : "Description"} rows={2} value={f.explain} onChange={(e) => setF({ ...f, explain: e.target.value })} /></Field>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Date *"><Input type="date" value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} /></Field>
         <Field label="Amount (KSh) *"><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
