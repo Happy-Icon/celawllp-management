@@ -101,17 +101,43 @@ export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", c
     <FormDialog open={open} onOpenChange={(o) => { setOpen(o); if (!o && !save.isPending) reset(); }} title="Record payment" busy={save.isPending} submitLabel="Record payment"
       onSubmit={submit} trigger={<Button size={small ? "sm" : "default"} variant={small ? "outline" : "default"}><Plus className="h-4 w-4" /> {label}</Button>}>
       <Field label="Client *">
-        <select className={selectClass} value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value, matter_id: "" })}>
+        <select className={selectClass} value={f.client_id} onChange={(e) => { setF({ ...f, client_id: e.target.value, matter_id: "" }); setSelCharge(chargeId ?? "auto"); }}>
           <option value="">Select client…</option>
           {clients.map((c) => <option key={c.id} value={c.id}>{c.full_name} ({c.client_number})</option>)}
         </select>
       </Field>
       <Field label="Matter">
-        <select className={selectClass} value={f.matter_id} disabled={!f.client_id} onChange={(e) => setF({ ...f, matter_id: e.target.value })}>
+        <select className={selectClass} value={f.matter_id} disabled={!f.client_id} onChange={(e) => { setF({ ...f, matter_id: e.target.value }); setSelCharge(chargeId ?? "auto"); }}>
           <option value="">{!f.client_id ? "Select a client first" : matters.data?.length === 0 ? "No matters for this client" : "Any of this client's charges"}</option>
           {matters.data?.map((m) => <option key={m.id} value={m.id}>{m.matter_number} — {m.title} ({m.matter_type === "land" ? "Land" : "Litigation"})</option>)}
         </select>
       </Field>
+      {f.client_id && (
+        <Field label="Apply payment to">
+          {outstanding.isLoading ? <p className="text-sm text-muted-foreground">Loading outstanding charges…</p> : (
+            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+              {!chargeId && (
+                <label className="flex cursor-pointer items-start gap-2 rounded p-1.5 text-sm hover:bg-muted/60">
+                  <input type="radio" className="mt-1" name="charge-target" checked={selCharge === "auto"} onChange={() => setSelCharge("auto")} />
+                  <span>Automatic — oldest unpaid charges first</span>
+                </label>
+              )}
+              {openCharges.map((c) => (
+                <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded p-1.5 text-sm hover:bg-muted/60">
+                  <input type="radio" className="mt-1" name="charge-target" checked={selCharge === c.id} onChange={() => setSelCharge(c.id!)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium">{categoryLabel(c.category)}</span> — {c.description}
+                    <span className="block text-xs text-muted-foreground">
+                      Charged {formatKsh(c.amount)} · paid {formatKsh(c.amount_paid)} · <span className="font-medium text-foreground">outstanding {formatKsh(c.balance)}</span>
+                    </span>
+                  </span>
+                </label>
+              ))}
+              {openCharges.length === 0 && <p className="p-1.5 text-sm text-muted-foreground">No outstanding charges{f.matter_id ? " on this matter" : " for this client"} — the payment will be held as unallocated credit.</p>}
+            </div>
+          )}
+        </Field>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Amount (KSh) *"><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
         <Field label="Date paid *"><Input type="date" value={f.paid_on} max={todayNairobi()} onChange={(e) => setF({ ...f, paid_on: e.target.value })} /></Field>
@@ -143,7 +169,7 @@ export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", c
         )}
       </Field>
       <Field label="Notes"><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder={f.method === "mpesa" ? "e.g. Paid by client's brother from 0722…" : ""} /></Field>
-      <p className="text-xs text-muted-foreground">{chargeId ? "Applied to the selected charge first; any extra goes to " : "The payment is applied to "}{chargeId ? "" : "the "}oldest unpaid charges{f.matter_id ? " on this matter" : " for this client"} first. It starts as “Pending verification” until checked.</p>
+      <p className="text-xs text-muted-foreground">{selCharge !== "auto" || chargeId ? "Applied to the selected charge first; any extra goes to the oldest unpaid charges" : "The payment is applied to the oldest unpaid charges"}{f.matter_id ? " on this matter" : " for this client"}. Partial payments are supported — the rest stays outstanding. It starts as “Pending verification” until checked.</p>
       {err && <p className="text-sm text-destructive">{err}</p>}
     </FormDialog>
   );
