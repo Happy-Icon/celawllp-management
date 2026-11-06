@@ -29,6 +29,13 @@
       "when": 1793552683459,
       "tag": "0003_litigation_billing_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1793980040769,
+      "tag": "0004_land_charge_categories",
+      "breakpoints": true
     }
   ]
 }
