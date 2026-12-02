@@ -15,7 +15,7 @@ import { fetchClients, errMsg } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/clients")({
-  head: () => ({ meta: [{ title: "Clients — C&E" }, { name: "description", content: "Firm client register." }] }),
+  head: () => ({ meta: [{ title: "Clients — C&E Law Firm Management System" }, { name: "description", content: "Search and manage the C&E Advocates client register." }, { property: "og:title", content: "Client Register — C&E" }, { property: "og:description", content: "Client contact details and matter relationships for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: ClientsPage,
 });
 

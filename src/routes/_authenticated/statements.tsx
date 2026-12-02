@@ -12,7 +12,7 @@ import { buildStatement } from "@/lib/statement";
 
 export const Route = createFileRoute("/_authenticated/statements")({
   validateSearch: (s: Record<string, unknown>): { client?: string } => ({ client: typeof s.client === "string" ? s.client : undefined }),
-  head: () => ({ meta: [{ title: "Statements & Reports — C&E" }, { name: "description", content: "Client statements of account." }] }),
+  head: () => ({ meta: [{ title: "Statements & Reports — C&E Law Firm Management System" }, { name: "description", content: "Generate consolidated client statements or statements for an individual matter." }, { property: "og:title", content: "Client Statements — C&E" }, { property: "og:description", content: "Matter-identified statements of charges, payments and balances." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: StatementsPage,
 });
 
@@ -60,7 +60,7 @@ function StatementsPage() {
           </select>
           <select aria-label="Matter" className={`${selectClass} max-w-xs flex-1 bg-card`} value={matterId} onChange={(e) => setMatterId(e.target.value)} disabled={!clientId}>
             <option value="">All matters (consolidated)</option>
-            {mattersInStatement.map((g) => <option key={g.key} value={g.key}>{g.matter!.matter_number} — {g.matter!.title}</option>)}
+            {mattersInStatement.map((g) => g.matter ? <option key={g.key} value={g.key}>{g.matter.matter_number} — {g.matter.title}</option> : null)}
           </select>
         </div>
       </div>

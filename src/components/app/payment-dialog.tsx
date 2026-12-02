@@ -122,9 +122,9 @@ export function PaymentDialog({ clients, onDone, clientId = "", matterId = "", c
                   <span>Automatic — oldest unpaid charges first</span>
                 </label>
               )}
-              {openCharges.map((c) => (
+              {openCharges.filter((c): c is typeof c & { id: string } => !!c.id).map((c) => (
                 <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded p-1.5 text-sm hover:bg-muted/60">
-                  <input type="radio" className="mt-1" name="charge-target" checked={selCharge === c.id} onChange={() => setSelCharge(c.id!)} />
+                  <input type="radio" className="mt-1" name="charge-target" checked={selCharge === c.id} onChange={() => setSelCharge(c.id)} />
                   <span className="min-w-0 flex-1">
                     <span className="font-medium">{categoryLabel(c.category)}</span> — {c.description}
                     <span className="block text-xs text-muted-foreground">

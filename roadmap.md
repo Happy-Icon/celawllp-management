@@ -6,3 +6,4 @@
 - [ ] Reminders by email/SMS
 - [ ] More reports
 - [ ] Admin audit log page
+- [ ] Open the build preview without a login screen while keeping client and financial records protected; restore the normal sign-in gate in the final security pass.

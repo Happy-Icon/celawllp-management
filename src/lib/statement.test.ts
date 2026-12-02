@@ -45,9 +45,9 @@ describe("client statement grouping", () => {
 
   it("keeps each matter's identity and counts every charge and shilling exactly once", () => {
     const groups = buildStatement(charges, payments, allocations, matters);
-    const land = groups.find((g) => g.key === "m-land")!;
-    const lit = groups.find((g) => g.key === "m-lit")!;
-    const account = groups.find((g) => g.key === "account")!;
+    const land = groupByKey(groups, "m-land");
+    const lit = groupByKey(groups, "m-lit");
+    const account = groupByKey(groups, "account");
 
     expect(land.debit).toBe(52000);
     expect(land.credit).toBe(26000);
@@ -69,8 +69,14 @@ describe("client statement grouping", () => {
 
   it("attributes a payment with no allocations entirely to account level", () => {
     const groups = buildStatement(charges, [{ id: "p9", paid_on: "2026-03-01", receipt_number: "RCP-0009", reference: null, amount: 5000 }], [], matters);
-    const account = groups.find((g) => g.key === "account")!;
+    const account = groupByKey(groups, "account");
     expect(account.credit).toBe(5000);
     expect(account.lines[0]?.desc).toMatch(/unallocated credit/);
   });
 });
+
+function groupByKey(groups: ReturnType<typeof buildStatement>, key: string) {
+  const group = groups.find((g) => g.key === key);
+  if (!group) throw new Error(`Missing statement group: ${key}`);
+  return group;
+}

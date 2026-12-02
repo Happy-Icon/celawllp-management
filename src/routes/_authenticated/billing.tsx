@@ -17,7 +17,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/billing")({
   validateSearch: filterSearch,
-  head: () => ({ meta: [{ title: "Billing & Payments — C&E" }, { name: "description", content: "Charges, payments and balances." }] }),
+  head: () => ({ meta: [{ title: "Billing & Payments — C&E Law Firm Management System" }, { name: "description", content: "Review client charges, recorded payments and outstanding balances." }, { property: "og:title", content: "Billing Register — C&E" }, { property: "og:description", content: "Client charges, receipts, payment evidence and balances for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: BillingPage,
 });
 

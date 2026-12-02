@@ -11,7 +11,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { TIMEZONE } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/settings")({
-  head: () => ({ meta: [{ title: "Settings — C&E" }, { name: "description", content: "Your profile and security." }] }),
+  head: () => ({ meta: [{ title: "Settings — C&E Law Firm Management System" }, { name: "description", content: "Manage your C&E profile and account settings." }, { property: "og:title", content: "Firm Settings — C&E" }, { property: "og:description", content: "Profile and account settings for C&E firm users." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: SettingsPage,
 });
 

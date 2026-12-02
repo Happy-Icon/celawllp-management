@@ -16,7 +16,7 @@ import { formatDateTime } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/litigation")({
   validateSearch: filterSearch,
-  head: () => ({ meta: [{ title: "Litigation — C&E" }, { name: "description", content: "Court matters and attendances." }] }),
+  head: () => ({ meta: [{ title: "Litigation — C&E Law Firm Management System" }, { name: "description", content: "Manage C&E litigation matters, court attendances and filing activity." }, { property: "og:title", content: "Litigation Matters — C&E" }, { property: "og:description", content: "Court cases, attendance schedules and filing registers for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: LitigationPage,
 });
 

@@ -13,7 +13,7 @@ import { fetchClients, errMsg } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/documents")({
-  head: () => ({ meta: [{ title: "Documents — C&E" }, { name: "description", content: "Secure client document store." }] }),
+  head: () => ({ meta: [{ title: "Documents — C&E Law Firm Management System" }, { name: "description", content: "Browse and manage matter and client documents in C&E's private document store." }, { property: "og:title", content: "Client Documents — C&E" }, { property: "og:description", content: "Private matter and client document storage for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: DocumentsPage,
 });
 

@@ -14,7 +14,7 @@ import { methodLabel } from "@/lib/payment-rules";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/clients/$clientId")({
-  head: () => ({ meta: [{ title: "Client profile — C&E" }, { name: "description", content: "Client matters, charges, payments and balances." }] }),
+  head: () => ({ meta: [{ title: "Client Profile — C&E Law Firm Management System" }, { name: "description", content: "Review one client's matters, charges, payments and outstanding balances." }, { property: "og:title", content: "Client Account Profile — C&E" }, { property: "og:description", content: "Client matters, billing, payment history and account balances for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: ClientPage,
 });
 
@@ -31,7 +31,8 @@ function ClientPage() {
         supabase.from("payments").select("*, matters(matter_number, title)").eq("client_id", clientId).order("paid_on", { ascending: false }),
       ]);
       for (const r of [c, m, ch, p]) if (r.error) throw r.error;
-      return { client: c.data!, matters: m.data ?? [], charges: ch.data ?? [], payments: p.data ?? [] };
+      if (!c.data) throw new Error("Client record not found.");
+      return { client: c.data, matters: m.data ?? [], charges: ch.data ?? [], payments: p.data ?? [] };
     },
   });
   const refresh = () => ["client", "clients", "charges", "payments", "dashboard-stats"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
@@ -39,8 +40,9 @@ function ClientPage() {
   if (q.isLoading) return <LoadingState />;
   if (q.error || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const { client, matters, charges, payments } = q.data;
-  const totals = matterTotals(charges.map((c) => ({ category: c.category!, amount: c.amount!, amount_paid: c.amount_paid!, status: c.status! })));
-  const matterTotalsById = new Map(matters.map((m) => [m.id, matterTotals(charges.filter((c) => c.matter_id === m.id).map((c) => ({ category: c.category!, amount: c.amount!, amount_paid: c.amount_paid!, status: c.status! })))]));
+  const toTotalLine = (c: (typeof charges)[number]) => ({ category: c.category ?? "general", amount: c.amount ?? 0, amount_paid: c.amount_paid ?? 0, status: c.status ?? "pending" });
+  const totals = matterTotals(charges.map(toTotalLine));
+  const matterTotalsById = new Map(matters.map((m) => [m.id, matterTotals(charges.filter((c) => c.matter_id === m.id).map(toTotalLine))]));
 
   const openEvidence = async (path: string) => {
     const { data, error } = await supabase.storage.from("documents").createSignedUrl(path, 120);
@@ -79,7 +81,7 @@ function ClientPage() {
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-muted-foreground"><tr><th className="py-2 pr-3">No.</th><th className="pr-3">Matter</th><th className="pr-3">Type</th><th className="pr-3">Status</th><th className="pr-3 text-right">Charged</th><th className="pr-3 text-right">Outstanding</th></tr></thead>
             <tbody className="divide-y">
-              {matters.map((m) => { const t = matterTotalsById.get(m.id)!; return (
+              {matters.map((m) => { const t = matterTotalsById.get(m.id) ?? matterTotals([]); return (
                 <tr key={m.id}>
                   <td className="py-2 pr-3 font-mono text-xs">{m.matter_number}</td>
                   <td className="pr-3"><Link to="/matters/$matterId" params={{ matterId: m.id }} className="font-medium text-primary hover:underline">{m.title}</Link></td>
@@ -107,7 +109,7 @@ function ClientPage() {
                   <td className="pr-3">{c.description}</td>
                   <td className="pr-3 text-right">{formatKsh(c.amount)}</td>
                   <td className="pr-3 text-right font-medium">{formatKsh(c.balance)}</td>
-                  <td className="pr-3"><StatusBadge status={c.is_overdue ? "overdue" : c.status!} /></td>
+                  <td className="pr-3"><StatusBadge status={c.is_overdue ? "overdue" : c.status ?? "pending"} /></td>
                 </tr>
               ); })}
             </tbody>
@@ -127,7 +129,7 @@ function ClientPage() {
                   <td className="pr-3">{p.matters ? `${p.matters.matter_number} — ${p.matters.title}` : "—"}</td>
                   <td className="pr-3">{methodLabel(p.method)}</td>
                   <td className="pr-3 text-right">{formatKsh(p.amount)}</td>
-                  <td className="pr-3">{p.evidence_path ? <Button size="sm" variant="ghost" onClick={() => openEvidence(p.evidence_path!)}>View</Button> : "—"}</td>
+                  <td className="pr-3">{p.evidence_path ? <Button size="sm" variant="ghost" onClick={() => p.evidence_path && openEvidence(p.evidence_path)}>View</Button> : "—"}</td>
                   <td className="pr-3"><StatusBadge status={p.verification_status === "pending" ? "pending_verification" : p.verification_status} /></td>
                 </tr>
               ))}

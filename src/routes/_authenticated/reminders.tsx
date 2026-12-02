@@ -16,7 +16,7 @@ import { formatDateTime } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/reminders")({
   validateSearch: filterSearch,
-  head: () => ({ meta: [{ title: "Lawyer Reminders — C&E" }, { name: "description", content: "Deadlines and follow-ups." }] }),
+  head: () => ({ meta: [{ title: "Reminders — C&E Law Firm Management System" }, { name: "description", content: "Track C&E court dates, deadlines and client follow-ups." }, { property: "og:title", content: "Matter Reminders — C&E" }, { property: "og:description", content: "Court dates, legal deadlines and client follow-ups for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: RemindersPage,
 });
 

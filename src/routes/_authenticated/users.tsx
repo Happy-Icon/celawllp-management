@@ -16,7 +16,7 @@ import { inviteFirmUser } from "@/lib/users.functions";
 import { errMsg } from "@/lib/queries";
 
 export const Route = createFileRoute("/_authenticated/users")({
-  head: () => ({ meta: [{ title: "User Management — C&E" }, { name: "description", content: "Firm users and roles." }] }),
+  head: () => ({ meta: [{ title: "User Management — C&E Law Firm Management System" }, { name: "description", content: "Manage C&E firm user accounts and assigned roles." }, { property: "og:title", content: "Firm User Management — C&E" }, { property: "og:description", content: "Manage user accounts and roles for C&E firm staff." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: UsersPage,
 });
 

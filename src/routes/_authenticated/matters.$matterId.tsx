@@ -17,7 +17,7 @@ import { categoriesForMatter, categoryLabel, matterTotals, validateOtherExpense 
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/matters/$matterId")({
-  head: () => ({ meta: [{ title: "Matter details — C&E" }, { name: "description", content: "Matter fees, court register, payments and documents." }] }),
+  head: () => ({ meta: [{ title: "Matter Details — C&E Law Firm Management System" }, { name: "description", content: "Review matter charges, court activity, payments and documents." }, { property: "og:title", content: "Matter Details — C&E" }, { property: "og:description", content: "Court activity, matter billing, payments and records for C&E Advocates." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: MatterPage,
 });
 

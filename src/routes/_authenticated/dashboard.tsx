@@ -6,7 +6,7 @@ import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
 import { formatKsh, formatDate } from "@/lib/format";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  head: () => ({ meta: [{ title: "Dashboard — C&E" }, { name: "description", content: "Firm overview." }] }),
+  head: () => ({ meta: [{ title: "Dashboard — C&E Law Firm Management System" }, { name: "description", content: "Overview of C&E clients, matters, billing and upcoming work." }, { property: "og:title", content: "Firm Dashboard — C&E" }, { property: "og:description", content: "A practice overview of clients, matters, billing and deadlines." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: Dashboard,
 });
 
