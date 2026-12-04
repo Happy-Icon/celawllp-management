@@ -25,6 +25,7 @@ export type Database = {
           record_id: string | null
           table_name: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor?: string | null
@@ -65,6 +66,7 @@ export type Database = {
           status: Database["public"]["Enums"]["charge_status"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category?: string
@@ -154,6 +156,7 @@ export type Database = {
           postal_address: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           client_number?: string | null
           client_type?: string
@@ -213,6 +216,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attending_advocate?: string | null
           court?: string | null
@@ -283,6 +287,7 @@ export type Database = {
           receipt_path: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -339,6 +344,7 @@ export type Database = {
           storage_path: string
           uploaded_by: string | null
         }
+        ComputedFields: never
         Insert: {
           category?: string
           client_id?: string | null
@@ -404,6 +410,7 @@ export type Database = {
           transaction_type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           acreage?: number | null
           consideration?: number | null
@@ -463,6 +470,7 @@ export type Database = {
           opposing_party: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           case_category?: string | null
           case_number?: string | null
@@ -521,6 +529,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           closed_on?: string | null
@@ -583,6 +592,7 @@ export type Database = {
           id: string
           payment_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           charge_id: string
@@ -642,6 +652,7 @@ export type Database = {
           verified_at: string | null
           verified_by: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           client_id: string
@@ -723,6 +734,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string
@@ -752,6 +764,7 @@ export type Database = {
           performed_by: string | null
           reminder_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string
@@ -800,6 +813,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           assigned_to?: string | null
           client_id?: string | null
@@ -866,6 +880,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -903,6 +918,7 @@ export type Database = {
           status: Database["public"]["Enums"]["charge_status"] | null
           updated_at: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "charges_client_id_fkey"
@@ -943,7 +959,7 @@ export type Database = {
       }
     }
     Functions: {
-      dashboard_stats: { Args: never; Returns: Json }
+      dashboard_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
