@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 export function FormDialog({ open, onOpenChange, trigger, title, onSubmit, busy, children, submitLabel = "Save" }: {
-  open: boolean; onOpenChange: (o: boolean) => void; trigger: ReactNode; title: string;
+  open: boolean; onOpenChange: (o: boolean) => void; trigger?: ReactNode; title: string;
   onSubmit: () => void; busy?: boolean; children: ReactNode; submitLabel?: string;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="space-y-4">

@@ -4,1123 +4,1387 @@ export type Json =
   | boolean
   | null
   | { [key: string]: Json | undefined }
-  | Json[]
+  | Json[];
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
-  }
+    PostgrestVersion: "14.18";
+  };
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          key: string;
+          updated_at: string;
+          value: Json;
+        };
+        Insert: {
+          key: string;
+          updated_at?: string;
+          value: Json;
+        };
+        Update: {
+          key?: string;
+          updated_at?: string;
+          value?: Json;
+        };
+        Relationships: [];
+      };
       audit_logs: {
         Row: {
-          action: string
-          actor: string | null
-          created_at: string
-          id: number
-          new_data: Json | null
-          old_data: Json | null
-          record_id: string | null
-          table_name: string
-        }
+          action: string;
+          actor: string | null;
+          created_at: string;
+          id: number;
+          new_data: Json | null;
+          old_data: Json | null;
+          record_id: string;
+          table_name: string;
+        };
         Insert: {
-          action: string
-          actor?: string | null
-          created_at?: string
-          id?: never
-          new_data?: Json | null
-          old_data?: Json | null
-          record_id?: string | null
-          table_name: string
-        }
+          action: string;
+          actor?: string | null;
+          created_at?: string;
+          id?: never;
+          new_data?: Json | null;
+          old_data?: Json | null;
+          record_id: string;
+          table_name: string;
+        };
         Update: {
-          action?: string
-          actor?: string | null
-          created_at?: string
-          id?: never
-          new_data?: Json | null
-          old_data?: Json | null
-          record_id?: string | null
-          table_name?: string
-        }
-        Relationships: []
-      }
+          action?: string;
+          actor?: string | null;
+          created_at?: string;
+          id?: never;
+          new_data?: Json | null;
+          old_data?: Json | null;
+          record_id?: string;
+          table_name?: string;
+        };
+        Relationships: [];
+      };
       charges: {
         Row: {
-          amount: number
-          category: string
-          charge_date: string
-          client_id: string
-          court_attendance_id: string | null
-          court_filing_id: string | null
-          created_at: string
-          created_by: string | null
-          description: string
-          due_date: string | null
-          id: string
-          matter_id: string | null
-          notes: string | null
-          status: Database["public"]["Enums"]["charge_status"]
-          updated_at: string
-        }
+          amount: number;
+          category: string;
+          charge_date: string;
+          client_id: string;
+          court_attendance_id: string | null;
+          court_filing_id: string | null;
+          created_at: string;
+          created_by: string | null;
+          description: string;
+          due_date: string | null;
+          id: string;
+          matter_id: string | null;
+          notes: string | null;
+          status: Database["public"]["Enums"]["charge_status"];
+          subtotal: number;
+          updated_at: string;
+          vat_amount: number;
+          vat_applicable: boolean;
+          vat_rate: number;
+        };
         Insert: {
-          amount: number
-          category?: string
-          charge_date?: string
-          client_id: string
-          court_attendance_id?: string | null
-          court_filing_id?: string | null
-          created_at?: string
-          created_by?: string | null
-          description: string
-          due_date?: string | null
-          id?: string
-          matter_id?: string | null
-          notes?: string | null
-          status?: Database["public"]["Enums"]["charge_status"]
-          updated_at?: string
-        }
+          amount: number;
+          category?: string;
+          charge_date?: string;
+          client_id: string;
+          court_attendance_id?: string | null;
+          court_filing_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          description: string;
+          due_date?: string | null;
+          id?: string;
+          matter_id?: string | null;
+          notes?: string | null;
+          status?: Database["public"]["Enums"]["charge_status"];
+          subtotal?: number;
+          updated_at?: string;
+          vat_amount?: number;
+          vat_applicable?: boolean;
+          vat_rate?: number;
+        };
         Update: {
-          amount?: number
-          category?: string
-          charge_date?: string
-          client_id?: string
-          court_attendance_id?: string | null
-          court_filing_id?: string | null
-          created_at?: string
-          created_by?: string | null
-          description?: string
-          due_date?: string | null
-          id?: string
-          matter_id?: string | null
-          notes?: string | null
-          status?: Database["public"]["Enums"]["charge_status"]
-          updated_at?: string
-        }
+          amount?: number;
+          category?: string;
+          charge_date?: string;
+          client_id?: string;
+          court_attendance_id?: string | null;
+          court_filing_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          due_date?: string | null;
+          id?: string;
+          matter_id?: string | null;
+          notes?: string | null;
+          status?: Database["public"]["Enums"]["charge_status"];
+          subtotal?: number;
+          updated_at?: string;
+          vat_amount?: number;
+          vat_applicable?: boolean;
+          vat_rate?: number;
+        };
         Relationships: [
           {
-            foreignKeyName: "charges_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
+            foreignKeyName: "charges_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "charges_court_attendance_id_fkey"
-            columns: ["court_attendance_id"]
-            isOneToOne: true
-            referencedRelation: "court_attendances"
-            referencedColumns: ["id"]
+            foreignKeyName: "charges_court_attendance_id_fkey";
+            columns: ["court_attendance_id"];
+            isOneToOne: true;
+            referencedRelation: "court_attendances";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "charges_court_filing_id_fkey"
-            columns: ["court_filing_id"]
-            isOneToOne: true
-            referencedRelation: "court_filings"
-            referencedColumns: ["id"]
+            foreignKeyName: "charges_court_filing_id_fkey";
+            columns: ["court_filing_id"];
+            isOneToOne: true;
+            referencedRelation: "court_filings";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "charges_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "charges_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "charges_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       clients: {
         Row: {
-          client_number: string | null
-          client_type: string
-          created_at: string
-          created_by: string | null
-          email: string | null
-          full_name: string
-          id: string
-          id_number: string | null
-          kra_pin: string | null
-          notes: string | null
-          phone: string | null
-          physical_address: string | null
-          postal_address: string | null
-          updated_at: string
-        }
+          client_number: string;
+          client_type: string;
+          created_at: string;
+          created_by: string | null;
+          email: string | null;
+          full_name: string;
+          id: string;
+          id_number: string | null;
+          kra_pin: string | null;
+          notes: string | null;
+          phone: string | null;
+          physical_address: string | null;
+          postal_address: string | null;
+          updated_at: string;
+        };
         Insert: {
-          client_number?: string | null
-          client_type?: string
-          created_at?: string
-          created_by?: string | null
-          email?: string | null
-          full_name: string
-          id?: string
-          id_number?: string | null
-          kra_pin?: string | null
-          notes?: string | null
-          phone?: string | null
-          physical_address?: string | null
-          postal_address?: string | null
-          updated_at?: string
-        }
+          client_number?: string;
+          client_type?: string;
+          created_at?: string;
+          created_by?: string | null;
+          email?: string | null;
+          full_name: string;
+          id?: string;
+          id_number?: string | null;
+          kra_pin?: string | null;
+          notes?: string | null;
+          phone?: string | null;
+          physical_address?: string | null;
+          postal_address?: string | null;
+          updated_at?: string;
+        };
         Update: {
-          client_number?: string | null
-          client_type?: string
-          created_at?: string
-          created_by?: string | null
-          email?: string | null
-          full_name?: string
-          id?: string
-          id_number?: string | null
-          kra_pin?: string | null
-          notes?: string | null
-          phone?: string | null
-          physical_address?: string | null
-          postal_address?: string | null
-          updated_at?: string
-        }
+          client_number?: string;
+          client_type?: string;
+          created_at?: string;
+          created_by?: string | null;
+          email?: string | null;
+          full_name?: string;
+          id?: string;
+          id_number?: string | null;
+          kra_pin?: string | null;
+          notes?: string | null;
+          phone?: string | null;
+          physical_address?: string | null;
+          postal_address?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      cms_attorneys: {
+        Row: {
+          admissions: string[];
+          created_at: string;
+          cv_path: string | null;
+          display_order: number;
+          education: string[];
+          email: string;
+          full_bio: string;
+          full_name: string;
+          id: string;
+          is_published: boolean;
+          phone: string | null;
+          photo_path: string | null;
+          role_title: string;
+          short_bio: string;
+          slug: string;
+          specializations: string[];
+          updated_at: string;
+        };
+        Insert: {
+          admissions?: string[];
+          created_at?: string;
+          cv_path?: string | null;
+          display_order?: number;
+          education?: string[];
+          email: string;
+          full_bio?: string;
+          full_name: string;
+          id?: string;
+          is_published?: boolean;
+          phone?: string | null;
+          photo_path?: string | null;
+          role_title: string;
+          short_bio?: string;
+          slug: string;
+          specializations?: string[];
+          updated_at?: string;
+        };
+        Update: {
+          admissions?: string[];
+          created_at?: string;
+          cv_path?: string | null;
+          display_order?: number;
+          education?: string[];
+          email?: string;
+          full_bio?: string;
+          full_name?: string;
+          id?: string;
+          is_published?: boolean;
+          phone?: string | null;
+          photo_path?: string | null;
+          role_title?: string;
+          short_bio?: string;
+          slug?: string;
+          specializations?: string[];
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      cms_posts: {
+        Row: {
+          author_id: string | null;
+          category: string;
+          content_md: string;
+          cover_image_path: string | null;
+          created_at: string;
+          created_by: string | null;
+          excerpt: string;
+          id: string;
+          published_at: string | null;
+          slug: string;
+          status: string;
+          title: string;
+          updated_at: string;
+        };
+        Insert: {
+          author_id?: string | null;
+          category?: string;
+          content_md?: string;
+          cover_image_path?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          excerpt?: string;
+          id?: string;
+          published_at?: string | null;
+          slug: string;
+          status?: string;
+          title: string;
+          updated_at?: string;
+        };
+        Update: {
+          author_id?: string | null;
+          category?: string;
+          content_md?: string;
+          cover_image_path?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          excerpt?: string;
+          id?: string;
+          published_at?: string | null;
+          slug?: string;
+          status?: string;
+          title?: string;
+          updated_at?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "clients_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "cms_posts_author_id_fkey";
+            columns: ["author_id"];
+            isOneToOne: false;
+            referencedRelation: "cms_attorneys";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
+      consultations: {
+        Row: {
+          assigned_advocate: string | null;
+          client_email: string;
+          client_name: string;
+          client_phone: string;
+          confirmation_sent_at: string | null;
+          confirmed_at: string | null;
+          converted_client_id: string | null;
+          converted_matter_id: string | null;
+          created_at: string;
+          id: string;
+          notes: string | null;
+          practice_area: Database["public"]["Enums"]["matter_type"];
+          preferred_date: string;
+          preferred_time: string;
+          reminder_sent_at: string | null;
+          status: Database["public"]["Enums"]["consultation_status"];
+          updated_at: string;
+        };
+        Insert: {
+          assigned_advocate?: string | null;
+          client_email: string;
+          client_name: string;
+          client_phone: string;
+          confirmation_sent_at?: string | null;
+          confirmed_at?: string | null;
+          converted_client_id?: string | null;
+          converted_matter_id?: string | null;
+          created_at?: string;
+          id?: string;
+          notes?: string | null;
+          practice_area?: Database["public"]["Enums"]["matter_type"];
+          preferred_date: string;
+          preferred_time: string;
+          reminder_sent_at?: string | null;
+          status?: Database["public"]["Enums"]["consultation_status"];
+          updated_at?: string;
+        };
+        Update: {
+          assigned_advocate?: string | null;
+          client_email?: string;
+          client_name?: string;
+          client_phone?: string;
+          confirmation_sent_at?: string | null;
+          confirmed_at?: string | null;
+          converted_client_id?: string | null;
+          converted_matter_id?: string | null;
+          created_at?: string;
+          id?: string;
+          notes?: string | null;
+          practice_area?: Database["public"]["Enums"]["matter_type"];
+          preferred_date?: string;
+          preferred_time?: string;
+          reminder_sent_at?: string | null;
+          status?: Database["public"]["Enums"]["consultation_status"];
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "consultations_assigned_advocate_fkey";
+            columns: ["assigned_advocate"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "consultations_converted_client_id_fkey";
+            columns: ["converted_client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "consultations_converted_matter_id_fkey";
+            columns: ["converted_matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       court_attendances: {
         Row: {
-          attending_advocate: string | null
-          court: string | null
-          created_at: string
-          created_by: string | null
-          fee: number
-          id: string
-          matter_id: string
-          next_date: string | null
-          notes: string | null
-          outcome: string | null
-          purpose: string
-          scheduled_at: string
-          status: string
-          updated_at: string
-        }
+          attending_advocate: string | null;
+          court: string | null;
+          created_at: string;
+          created_by: string | null;
+          fee: number;
+          id: string;
+          matter_id: string;
+          next_date: string | null;
+          notes: string | null;
+          outcome: string | null;
+          purpose: string;
+          reminder_lead_hours: number;
+          reminder_sent_at: string | null;
+          scheduled_at: string;
+          status: string;
+          updated_at: string;
+          venue: string | null;
+        };
         Insert: {
-          attending_advocate?: string | null
-          court?: string | null
-          created_at?: string
-          created_by?: string | null
-          fee?: number
-          id?: string
-          matter_id: string
-          next_date?: string | null
-          notes?: string | null
-          outcome?: string | null
-          purpose?: string
-          scheduled_at: string
-          status?: string
-          updated_at?: string
-        }
+          attending_advocate?: string | null;
+          court?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          fee?: number;
+          id?: string;
+          matter_id: string | null;
+          next_date?: string | null;
+          notes?: string | null;
+          outcome?: string | null;
+          purpose: string;
+          reminder_lead_hours?: number;
+          reminder_sent_at?: string | null;
+          scheduled_at: string;
+          status?: string;
+          updated_at?: string;
+          venue?: string | null;
+        };
         Update: {
-          attending_advocate?: string | null
-          court?: string | null
-          created_at?: string
-          created_by?: string | null
-          fee?: number
-          id?: string
-          matter_id?: string
-          next_date?: string | null
-          notes?: string | null
-          outcome?: string | null
-          purpose?: string
-          scheduled_at?: string
-          status?: string
-          updated_at?: string
-        }
+          attending_advocate?: string | null;
+          court?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          fee?: number;
+          id?: string;
+          matter_id?: string;
+          next_date?: string | null;
+          notes?: string | null;
+          outcome?: string | null;
+          purpose?: string;
+          reminder_lead_hours?: number;
+          reminder_sent_at?: string | null;
+          scheduled_at?: string;
+          status?: string;
+          updated_at?: string;
+          venue?: string | null;
+        };
         Relationships: [
           {
-            foreignKeyName: "court_attendances_attending_advocate_fkey"
-            columns: ["attending_advocate"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "court_attendances_attending_advocate_fkey";
+            columns: ["attending_advocate"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "court_attendances_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "court_attendances_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "court_attendances_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       court_filings: {
         Row: {
-          created_at: string
-          created_by: string | null
-          description: string
-          fee: number
-          filed_on: string
-          id: string
-          matter_id: string
-          notes: string | null
-          receipt_mime: string | null
-          receipt_path: string | null
-          updated_at: string
-        }
+          created_at: string;
+          created_by: string | null;
+          description: string;
+          fee: number;
+          filed_on: string;
+          id: string;
+          matter_id: string;
+          notes: string | null;
+          receipt_mime: string | null;
+          receipt_path: string | null;
+          updated_at: string;
+        };
         Insert: {
-          created_at?: string
-          created_by?: string | null
-          description: string
-          fee?: number
-          filed_on?: string
-          id?: string
-          matter_id: string
-          notes?: string | null
-          receipt_mime?: string | null
-          receipt_path?: string | null
-          updated_at?: string
-        }
+          created_at?: string;
+          created_by?: string | null;
+          description: string;
+          fee?: number;
+          filed_on?: string;
+          id?: string;
+          matter_id: string | null;
+          notes?: string | null;
+          receipt_mime?: string | null;
+          receipt_path?: string | null;
+          updated_at?: string;
+        };
         Update: {
-          created_at?: string
-          created_by?: string | null
-          description?: string
-          fee?: number
-          filed_on?: string
-          id?: string
-          matter_id?: string
-          notes?: string | null
-          receipt_mime?: string | null
-          receipt_path?: string | null
-          updated_at?: string
-        }
+          created_at?: string;
+          created_by?: string | null;
+          description?: string;
+          fee?: number;
+          filed_on?: string;
+          id?: string;
+          matter_id?: string;
+          notes?: string | null;
+          receipt_mime?: string | null;
+          receipt_path?: string | null;
+          updated_at?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "court_filings_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "court_filings_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "court_filings_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       documents: {
         Row: {
-          category: string
-          client_id: string | null
-          created_at: string
-          id: string
-          matter_id: string | null
-          mime_type: string | null
-          name: string
-          size_bytes: number | null
-          storage_path: string
-          uploaded_by: string | null
-        }
+          category: string;
+          client_id: string | null;
+          created_at: string;
+          id: string;
+          matter_id: string | null;
+          mime_type: string | null;
+          name: string;
+          size_bytes: number | null;
+          storage_path: string;
+          uploaded_by: string | null;
+        };
         Insert: {
-          category?: string
-          client_id?: string | null
-          created_at?: string
-          id?: string
-          matter_id?: string | null
-          mime_type?: string | null
-          name: string
-          size_bytes?: number | null
-          storage_path: string
-          uploaded_by?: string | null
-        }
+          category?: string;
+          client_id?: string | null;
+          created_at?: string;
+          id?: string;
+          matter_id?: string | null;
+          mime_type?: string | null;
+          name: string;
+          size_bytes?: number | null;
+          storage_path: string;
+          uploaded_by?: string | null;
+        };
         Update: {
-          category?: string
-          client_id?: string | null
-          created_at?: string
-          id?: string
-          matter_id?: string | null
-          mime_type?: string | null
-          name?: string
-          size_bytes?: number | null
-          storage_path?: string
-          uploaded_by?: string | null
-        }
+          category?: string;
+          client_id?: string | null;
+          created_at?: string;
+          id?: string;
+          matter_id?: string | null;
+          mime_type?: string | null;
+          name?: string;
+          size_bytes?: number | null;
+          storage_path?: string;
+          uploaded_by?: string | null;
+        };
         Relationships: [
           {
-            foreignKeyName: "documents_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
+            foreignKeyName: "documents_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "documents_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
+            foreignKeyName: "documents_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "documents_uploaded_by_fkey"
-            columns: ["uploaded_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       land_transactions: {
         Row: {
-          acreage: number | null
-          consideration: number | null
-          counterparty: string | null
-          county: string | null
-          created_at: string
-          id: string
-          location: string | null
-          matter_id: string
-          notes: string | null
-          parcel_number: string | null
-          title_issued_on: string | null
-          title_status: string
-          transaction_type: string
-          updated_at: string
-        }
+          acreage: string | null;
+          consideration: number | null;
+          counterparty: string | null;
+          county: string | null;
+          created_at: string;
+          id: string;
+          location: string | null;
+          matter_id: string;
+          parcel_number: string | null;
+          title_issued_on: string | null;
+          title_status: string;
+          transaction_type: string;
+          updated_at: string;
+        };
         Insert: {
-          acreage?: number | null
-          consideration?: number | null
-          counterparty?: string | null
-          county?: string | null
-          created_at?: string
-          id?: string
-          location?: string | null
-          matter_id: string
-          notes?: string | null
-          parcel_number?: string | null
-          title_issued_on?: string | null
-          title_status?: string
-          transaction_type?: string
-          updated_at?: string
-        }
+          acreage?: string | null;
+          consideration?: number | null;
+          counterparty?: string | null;
+          county?: string | null;
+          created_at?: string;
+          id?: string;
+          location?: string | null;
+          matter_id: string | null;
+          parcel_number?: string | null;
+          title_issued_on?: string | null;
+          title_status?: string;
+          transaction_type?: string;
+          updated_at?: string;
+        };
         Update: {
-          acreage?: number | null
-          consideration?: number | null
-          counterparty?: string | null
-          county?: string | null
-          created_at?: string
-          id?: string
-          location?: string | null
-          matter_id?: string
-          notes?: string | null
-          parcel_number?: string | null
-          title_issued_on?: string | null
-          title_status?: string
-          transaction_type?: string
-          updated_at?: string
-        }
+          acreage?: string | null;
+          consideration?: number | null;
+          counterparty?: string | null;
+          county?: string | null;
+          created_at?: string;
+          id?: string;
+          location?: string | null;
+          matter_id?: string;
+          parcel_number?: string | null;
+          title_issued_on?: string | null;
+          title_status?: string;
+          transaction_type?: string;
+          updated_at?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "land_transactions_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: true
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
+            foreignKeyName: "land_transactions_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: true;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
+      lawyer_availability: {
+        Row: {
+          advocate_id: string;
+          created_at: string;
+          day_of_week: number;
+          end_time: string;
+          id: string;
+          is_active: boolean;
+          start_time: string;
+          updated_at: string;
+        };
+        Insert: {
+          advocate_id: string;
+          created_at?: string;
+          day_of_week: number;
+          end_time: string;
+          id?: string;
+          is_active?: boolean;
+          start_time: string;
+          updated_at?: string;
+        };
+        Update: {
+          advocate_id?: string;
+          created_at?: string;
+          day_of_week?: number;
+          end_time?: string;
+          id?: string;
+          is_active?: boolean;
+          start_time?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lawyer_availability_advocate_id_fkey";
+            columns: ["advocate_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       litigation_matters: {
         Row: {
-          case_category: string | null
-          case_number: string | null
-          client_role: string | null
-          court: string | null
-          court_station: string | null
-          created_at: string
-          filed_on: string | null
-          id: string
-          judge: string | null
-          matter_id: string
-          notes: string | null
-          opposing_advocate: string | null
-          opposing_party: string | null
-          updated_at: string
-        }
+          case_category: string | null;
+          case_number: string | null;
+          client_role: string | null;
+          court: string | null;
+          court_station: string | null;
+          created_at: string;
+          filed_on: string | null;
+          id: string;
+          judge: string | null;
+          matter_id: string;
+          opposing_advocate: string | null;
+          opposing_party: string | null;
+          updated_at: string;
+        };
         Insert: {
-          case_category?: string | null
-          case_number?: string | null
-          client_role?: string | null
-          court?: string | null
-          court_station?: string | null
-          created_at?: string
-          filed_on?: string | null
-          id?: string
-          judge?: string | null
-          matter_id: string
-          notes?: string | null
-          opposing_advocate?: string | null
-          opposing_party?: string | null
-          updated_at?: string
-        }
+          case_category?: string | null;
+          case_number?: string | null;
+          client_role?: string | null;
+          court?: string | null;
+          court_station?: string | null;
+          created_at?: string;
+          filed_on?: string | null;
+          id?: string;
+          judge?: string | null;
+          matter_id: string | null;
+          opposing_advocate?: string | null;
+          opposing_party?: string | null;
+          updated_at?: string;
+        };
         Update: {
-          case_category?: string | null
-          case_number?: string | null
-          client_role?: string | null
-          court?: string | null
-          court_station?: string | null
-          created_at?: string
-          filed_on?: string | null
-          id?: string
-          judge?: string | null
-          matter_id?: string
-          notes?: string | null
-          opposing_advocate?: string | null
-          opposing_party?: string | null
-          updated_at?: string
-        }
+          case_category?: string | null;
+          case_number?: string | null;
+          client_role?: string | null;
+          court?: string | null;
+          court_station?: string | null;
+          created_at?: string;
+          filed_on?: string | null;
+          id?: string;
+          judge?: string | null;
+          matter_id?: string;
+          opposing_advocate?: string | null;
+          opposing_party?: string | null;
+          updated_at?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "litigation_matters_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: true
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
+            foreignKeyName: "litigation_matters_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: true;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-        ]
-      }
+        ];
+      };
+      matter_details: {
+        Row: {
+          authority_or_forum: string | null;
+          counterparty: string | null;
+          created_at: string;
+          id: string;
+          matter_id: string;
+          reference_number: string | null;
+          sub_category: string | null;
+          summary: string | null;
+          target_completion_date: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          authority_or_forum?: string | null;
+          counterparty?: string | null;
+          created_at?: string;
+          id?: string;
+          matter_id: string | null;
+          reference_number?: string | null;
+          sub_category?: string | null;
+          summary?: string | null;
+          target_completion_date?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          authority_or_forum?: string | null;
+          counterparty?: string | null;
+          created_at?: string;
+          id?: string;
+          matter_id?: string;
+          reference_number?: string | null;
+          sub_category?: string | null;
+          summary?: string | null;
+          target_completion_date?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "matter_details_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: true;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       matters: {
         Row: {
-          client_id: string
-          closed_on: string | null
-          created_at: string
-          created_by: string | null
-          description: string | null
-          id: string
-          matter_number: string | null
-          matter_type: Database["public"]["Enums"]["matter_type"]
-          opened_on: string
-          responsible_advocate: string | null
-          status: Database["public"]["Enums"]["matter_status"]
-          title: string
-          updated_at: string
-        }
+          client_id: string;
+          closed_on: string | null;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          matter_number: string;
+          matter_type: Database["public"]["Enums"]["matter_type"];
+          notes: string | null;
+          opened_on: string;
+          responsible_advocate: string | null;
+          status: Database["public"]["Enums"]["matter_status"];
+          title: string;
+          updated_at: string;
+        };
         Insert: {
-          client_id: string
-          closed_on?: string | null
-          created_at?: string
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          matter_number?: string | null
-          matter_type: Database["public"]["Enums"]["matter_type"]
-          opened_on?: string
-          responsible_advocate?: string | null
-          status?: Database["public"]["Enums"]["matter_status"]
-          title: string
-          updated_at?: string
-        }
+          client_id: string;
+          closed_on?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          matter_number?: string;
+          matter_type: Database["public"]["Enums"]["matter_type"];
+          notes?: string | null;
+          opened_on?: string;
+          responsible_advocate?: string | null;
+          status?: Database["public"]["Enums"]["matter_status"];
+          title: string;
+          updated_at?: string;
+        };
         Update: {
-          client_id?: string
-          closed_on?: string | null
-          created_at?: string
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          matter_number?: string | null
-          matter_type?: Database["public"]["Enums"]["matter_type"]
-          opened_on?: string
-          responsible_advocate?: string | null
-          status?: Database["public"]["Enums"]["matter_status"]
-          title?: string
-          updated_at?: string
-        }
+          client_id?: string;
+          closed_on?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          matter_number?: string;
+          matter_type?: Database["public"]["Enums"]["matter_type"];
+          notes?: string | null;
+          opened_on?: string;
+          responsible_advocate?: string | null;
+          status?: Database["public"]["Enums"]["matter_status"];
+          title?: string;
+          updated_at?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "matters_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
+            foreignKeyName: "matters_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "matters_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "matters_responsible_advocate_fkey";
+            columns: ["responsible_advocate"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "matters_responsible_advocate_fkey"
-            columns: ["responsible_advocate"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       payment_allocations: {
         Row: {
-          amount: number
-          charge_id: string
-          created_at: string
-          id: string
-          payment_id: string
-        }
+          amount: number;
+          charge_id: string;
+          created_at: string;
+          id: string;
+          payment_id: string;
+        };
         Insert: {
-          amount: number
-          charge_id: string
-          created_at?: string
-          id?: string
-          payment_id: string
-        }
+          amount: number;
+          charge_id: string;
+          created_at?: string;
+          id?: string;
+          payment_id: string;
+        };
         Update: {
-          amount?: number
-          charge_id?: string
-          created_at?: string
-          id?: string
-          payment_id?: string
-        }
+          amount?: number;
+          charge_id?: string;
+          created_at?: string;
+          id?: string;
+          payment_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "payment_allocations_charge_id_fkey"
-            columns: ["charge_id"]
-            isOneToOne: false
-            referencedRelation: "charge_balances"
-            referencedColumns: ["id"]
+            foreignKeyName: "payment_allocations_charge_id_fkey";
+            columns: ["charge_id"];
+            isOneToOne: false;
+            referencedRelation: "charges";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "payment_allocations_charge_id_fkey"
-            columns: ["charge_id"]
-            isOneToOne: false
-            referencedRelation: "charges"
-            referencedColumns: ["id"]
+            foreignKeyName: "payment_allocations_payment_id_fkey";
+            columns: ["payment_id"];
+            isOneToOne: false;
+            referencedRelation: "payments";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "payment_allocations_payment_id_fkey"
-            columns: ["payment_id"]
-            isOneToOne: false
-            referencedRelation: "payments"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       payments: {
         Row: {
-          amount: number
-          client_id: string
-          created_at: string
-          created_by: string | null
-          evidence_mime: string | null
-          evidence_path: string | null
-          id: string
-          matter_id: string | null
-          method: string
-          notes: string | null
-          paid_on: string
-          receipt_number: string | null
-          reference: string | null
-          request_id: string | null
-          updated_at: string
-          verification_status: string
-          verified_at: string | null
-          verified_by: string | null
-        }
+          amount: number;
+          client_id: string;
+          created_at: string;
+          evidence_mime: string | null;
+          evidence_path: string | null;
+          id: string;
+          matter_id: string | null;
+          method: string;
+          notes: string | null;
+          paid_on: string;
+          receipt_number: string;
+          recorded_by: string | null;
+          reference: string | null;
+          request_id: string | null;
+          updated_at: string;
+          verification_note: string | null;
+          verification_status: Database["public"]["Enums"]["payment_verification_status"];
+          verified_at: string | null;
+          verified_by: string | null;
+        };
         Insert: {
-          amount: number
-          client_id: string
-          created_at?: string
-          created_by?: string | null
-          evidence_mime?: string | null
-          evidence_path?: string | null
-          id?: string
-          matter_id?: string | null
-          method?: string
-          notes?: string | null
-          paid_on?: string
-          receipt_number?: string | null
-          reference?: string | null
-          request_id?: string | null
-          updated_at?: string
-          verification_status?: string
-          verified_at?: string | null
-          verified_by?: string | null
-        }
+          amount: number;
+          client_id: string;
+          created_at?: string;
+          evidence_mime?: string | null;
+          evidence_path?: string | null;
+          id?: string;
+          matter_id: string | null;
+          method: string;
+          notes?: string | null;
+          paid_on?: string;
+          receipt_number?: string;
+          recorded_by?: string | null;
+          reference?: string | null;
+          request_id?: string | null;
+          updated_at?: string;
+          verification_note?: string | null;
+          verification_status?: Database["public"]["Enums"]["payment_verification_status"];
+          verified_at?: string | null;
+          verified_by?: string | null;
+        };
         Update: {
-          amount?: number
-          client_id?: string
-          created_at?: string
-          created_by?: string | null
-          evidence_mime?: string | null
-          evidence_path?: string | null
-          id?: string
-          matter_id?: string | null
-          method?: string
-          notes?: string | null
-          paid_on?: string
-          receipt_number?: string | null
-          reference?: string | null
-          request_id?: string | null
-          updated_at?: string
-          verification_status?: string
-          verified_at?: string | null
-          verified_by?: string | null
-        }
+          amount?: number;
+          client_id?: string;
+          created_at?: string;
+          evidence_mime?: string | null;
+          evidence_path?: string | null;
+          id?: string;
+          matter_id?: string;
+          method?: string;
+          notes?: string | null;
+          paid_on?: string;
+          receipt_number?: string;
+          recorded_by?: string | null;
+          reference?: string | null;
+          request_id?: string | null;
+          updated_at?: string;
+          verification_note?: string | null;
+          verification_status?: Database["public"]["Enums"]["payment_verification_status"];
+          verified_at?: string | null;
+          verified_by?: string | null;
+        };
         Relationships: [
           {
-            foreignKeyName: "payments_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
+            foreignKeyName: "payments_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "payments_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "payments_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "payments_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "payments_verified_by_fkey"
-            columns: ["verified_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       profiles: {
         Row: {
-          created_at: string
-          email: string
-          full_name: string
-          id: string
-          is_active: boolean
-          phone: string | null
-          updated_at: string
-        }
+          created_at: string;
+          email: string;
+          full_name: string;
+          id: string;
+          is_active: boolean;
+          phone: string | null;
+          title: string | null;
+          updated_at: string;
+        };
         Insert: {
-          created_at?: string
-          email?: string
-          full_name?: string
-          id: string
-          is_active?: boolean
-          phone?: string | null
-          updated_at?: string
-        }
+          created_at?: string;
+          email: string;
+          full_name?: string;
+          id: string;
+          is_active?: boolean;
+          phone?: string | null;
+          title?: string | null;
+          updated_at?: string;
+        };
         Update: {
-          created_at?: string
-          email?: string
-          full_name?: string
-          id?: string
-          is_active?: boolean
-          phone?: string | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
+          created_at?: string;
+          email?: string;
+          full_name?: string;
+          id?: string;
+          is_active?: boolean;
+          phone?: string | null;
+          title?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       reminder_history: {
         Row: {
-          action: string
-          created_at: string
-          id: string
-          note: string | null
-          performed_by: string | null
-          reminder_id: string
-        }
+          action: string;
+          created_at: string;
+          id: string;
+          note: string | null;
+          performed_by: string | null;
+          reminder_id: string;
+        };
         Insert: {
-          action: string
-          created_at?: string
-          id?: string
-          note?: string | null
-          performed_by?: string | null
-          reminder_id: string
-        }
+          action: string;
+          created_at?: string;
+          id?: string;
+          note?: string | null;
+          performed_by?: string | null;
+          reminder_id: string;
+        };
         Update: {
-          action?: string
-          created_at?: string
-          id?: string
-          note?: string | null
-          performed_by?: string | null
-          reminder_id?: string
-        }
+          action?: string;
+          created_at?: string;
+          id?: string;
+          note?: string | null;
+          performed_by?: string | null;
+          reminder_id?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "reminder_history_performed_by_fkey"
-            columns: ["performed_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "reminder_history_reminder_id_fkey";
+            columns: ["reminder_id"];
+            isOneToOne: false;
+            referencedRelation: "reminder_schedules";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "reminder_history_reminder_id_fkey"
-            columns: ["reminder_id"]
-            isOneToOne: false
-            referencedRelation: "reminder_schedules"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       reminder_schedules: {
         Row: {
-          assigned_to: string | null
-          client_id: string | null
-          created_at: string
-          created_by: string | null
-          details: string | null
-          due_at: string
-          id: string
-          matter_id: string | null
-          recurrence: string
-          status: string
-          title: string
-          updated_at: string
-        }
+          assigned_to: string | null;
+          client_id: string | null;
+          created_at: string;
+          created_by: string | null;
+          details: string | null;
+          due_at: string;
+          id: string;
+          matter_id: string | null;
+          recurrence: string;
+          reminder_sent_at: string | null;
+          status: string;
+          title: string;
+          updated_at: string;
+        };
         Insert: {
-          assigned_to?: string | null
-          client_id?: string | null
-          created_at?: string
-          created_by?: string | null
-          details?: string | null
-          due_at: string
-          id?: string
-          matter_id?: string | null
-          recurrence?: string
-          status?: string
-          title: string
-          updated_at?: string
-        }
+          assigned_to?: string | null;
+          client_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          details?: string | null;
+          due_at: string;
+          id?: string;
+          matter_id?: string | null;
+          recurrence?: string;
+          reminder_sent_at?: string | null;
+          status?: string;
+          title: string;
+          updated_at?: string;
+        };
         Update: {
-          assigned_to?: string | null
-          client_id?: string | null
-          created_at?: string
-          created_by?: string | null
-          details?: string | null
-          due_at?: string
-          id?: string
-          matter_id?: string | null
-          recurrence?: string
-          status?: string
-          title?: string
-          updated_at?: string
-        }
+          assigned_to?: string | null;
+          client_id?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          details?: string | null;
+          due_at?: string;
+          id?: string;
+          matter_id?: string | null;
+          recurrence?: string;
+          reminder_sent_at?: string | null;
+          status?: string;
+          title?: string;
+          updated_at?: string;
+        };
         Relationships: [
           {
-            foreignKeyName: "reminder_schedules_assigned_to_fkey"
-            columns: ["assigned_to"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "reminder_schedules_assigned_to_fkey";
+            columns: ["assigned_to"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "reminder_schedules_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
+            foreignKeyName: "reminder_schedules_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "reminder_schedules_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
+            foreignKeyName: "reminder_schedules_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "reminder_schedules_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
+        ];
+      };
       user_roles: {
         Row: {
-          created_at: string
-          id: string
-          role: Database["public"]["Enums"]["app_role"]
-          user_id: string
-        }
+          created_at: string;
+          id: string;
+          role: Database["public"]["Enums"]["app_role"];
+          user_id: string;
+        };
         Insert: {
-          created_at?: string
-          id?: string
-          role: Database["public"]["Enums"]["app_role"]
-          user_id: string
-        }
+          created_at?: string;
+          id?: string;
+          role: Database["public"]["Enums"]["app_role"];
+          user_id: string;
+        };
         Update: {
-          created_at?: string
-          id?: string
-          role?: Database["public"]["Enums"]["app_role"]
-          user_id?: string
-        }
-        Relationships: []
-      }
-    }
+          created_at?: string;
+          id?: string;
+          role?: Database["public"]["Enums"]["app_role"];
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+    };
     Views: {
       charge_balances: {
         Row: {
-          amount: number | null
-          amount_paid: number | null
-          balance: number | null
-          category: string | null
-          charge_date: string | null
-          client_id: string | null
-          court_attendance_id: string | null
-          court_filing_id: string | null
-          created_at: string | null
-          created_by: string | null
-          description: string | null
-          due_date: string | null
-          id: string | null
-          is_overdue: boolean | null
-          matter_id: string | null
-          notes: string | null
-          status: Database["public"]["Enums"]["charge_status"] | null
-          updated_at: string | null
-        }
+          amount: number | null;
+          amount_paid: number | null;
+          balance: number | null;
+          category: string | null;
+          charge_date: string | null;
+          client_id: string | null;
+          court_attendance_id: string | null;
+          court_filing_id: string | null;
+          created_at: string | null;
+          description: string | null;
+          due_date: string | null;
+          id: string | null;
+          is_overdue: boolean | null;
+          matter_id: string | null;
+          notes: string | null;
+          status: Database["public"]["Enums"]["charge_status"] | null;
+          subtotal: number | null;
+          vat_amount: number | null;
+          vat_applicable: boolean | null;
+          vat_rate: number | null;
+        };
         Relationships: [
           {
-            foreignKeyName: "charges_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
+            foreignKeyName: "charges_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "charges_court_attendance_id_fkey"
-            columns: ["court_attendance_id"]
-            isOneToOne: true
-            referencedRelation: "court_attendances"
-            referencedColumns: ["id"]
+            foreignKeyName: "charges_matter_id_fkey";
+            columns: ["matter_id"];
+            isOneToOne: false;
+            referencedRelation: "matters";
+            referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "charges_court_filing_id_fkey"
-            columns: ["court_filing_id"]
-            isOneToOne: true
-            referencedRelation: "court_filings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "charges_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "charges_matter_id_fkey"
-            columns: ["matter_id"]
-            isOneToOne: false
-            referencedRelation: "matters"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-    }
+        ];
+      };
+    };
     Functions: {
-      dashboard_stats: { Args: never; Returns: Json }
+      complete_reminder: {
+        Args: { _note?: string | null; _reminder_id: string };
+        Returns: string | null;
+      };
+      convert_consultation_to_matter: {
+        Args: {
+          _client_type?: string;
+          _consultation_id: string;
+          _details?: Json;
+          _existing_client_id?: string | null;
+          _matter_title: string;
+          _responsible_advocate?: string | null;
+        };
+        Returns: {
+          client_id: string;
+          matter_id: string | null;
+          matter_number: string;
+        }[];
+      };
+      create_matter_with_details: {
+        Args: {
+          _client_id: string;
+          _details?: Json;
+          _matter_type: Database["public"]["Enums"]["matter_type"];
+          _notes?: string | null;
+          _responsible_advocate?: string | null;
+          _status?: Database["public"]["Enums"]["matter_status"];
+          _title: string;
+        };
+        Returns: Database["public"]["Tables"]["matters"]["Row"];
+      };
+      dashboard_stats: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       has_role: {
         Args: {
-          _role: Database["public"]["Enums"]["app_role"]
-          _user_id: string
-        }
-        Returns: boolean
-      }
-      is_firm_member: { Args: { _user_id: string }; Returns: boolean }
+          _role: Database["public"]["Enums"]["app_role"];
+          _user_id: string;
+        };
+        Returns: boolean;
+      };
+      is_firm_member: {
+        Args: { _user_id: string };
+        Returns: boolean;
+      };
+      list_advocates: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          email: string;
+          full_name: string;
+          id: string;
+          role: Database["public"]["Enums"]["app_role"];
+          title: string | null;
+        }[];
+      };
       record_charge_payment: {
         Args: {
-          _amount: number
-          _charge_id: string
-          _client_id: string
-          _evidence_mime: string
-          _evidence_path: string
-          _matter_id: string
-          _method: string
-          _notes: string
-          _paid_on: string
-          _reference: string
-          _request_id: string
-        }
-        Returns: Json
-      }
-      record_payment: {
+          _amount: number;
+          _charge_id?: string | null;
+          _client_id: string;
+          _evidence_mime?: string | null;
+          _evidence_path?: string | null;
+          _matter_id?: string | null;
+          _method: string;
+          _notes?: string | null;
+          _paid_on?: string;
+          _reference?: string | null;
+          _request_id?: string | null;
+        };
+        Returns: {
+          allocated: number;
+          payment_id: string;
+          receipt_number: string;
+          unallocated: number;
+        }[];
+      };
+      set_user_role: {
         Args: {
-          _amount: number
-          _client_id: string
-          _evidence_mime: string
-          _evidence_path: string
-          _matter_id: string
-          _method: string
-          _notes: string
-          _paid_on: string
-          _reference: string
-          _request_id: string
-        }
-        Returns: Json
-      }
-      refresh_charge_status: { Args: { _charge: string }; Returns: undefined }
-    }
+          _new_role: Database["public"]["Enums"]["app_role"];
+          _target_user_id: string;
+        };
+        Returns: undefined;
+      };
+      verify_payment: {
+        Args: {
+          _decision: Database["public"]["Enums"]["payment_verification_status"];
+          _note?: string | null;
+          _payment_id: string;
+        };
+        Returns: Database["public"]["Tables"]["payments"]["Row"];
+      };
+    };
     Enums: {
-      app_role: "admin" | "advocate" | "staff"
-      charge_status: "pending" | "partially_paid" | "paid" | "cancelled"
-      matter_status: "pending" | "in_progress" | "completed" | "cancelled"
-      matter_type: "land" | "litigation"
-    }
+      app_role: "admin" | "advocate" | "staff";
+      charge_status: "pending" | "partially_paid" | "paid" | "cancelled";
+      consultation_status: "pending" | "confirmed" | "rescheduled" | "completed" | "cancelled";
+      matter_status: "pending" | "in_progress" | "completed" | "cancelled";
+      matter_type: "land" | "litigation" | "family" | "immigration" | "compliance" | "advisory";
+      payment_verification_status: "pending" | "verified" | "rejected";
+    };
     CompositeTypes: {
-      [_ in never]: never
-    }
-  }
-}
+      [_ in never]: never;
+    };
+  };
+};
 
-type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
-
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
+type DefaultSchema = DatabaseWithoutInternals["public"];
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
-      Row: infer R
+      Row: infer R;
     }
     ? R
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
-        DefaultSchema["Views"])
-    ? (DefaultSchema["Tables"] &
-        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-        Row: infer R
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] & DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R;
       }
       ? R
       : never
-    : never
+    : never;
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Insert: infer I
+      Insert: infer I;
     }
     ? I
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Insert: infer I
+        Insert: infer I;
       }
       ? I
       : never
-    : never
+    : never;
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends (DefaultSchemaTableNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-      Update: infer U
+      Update: infer U;
     }
     ? U
     : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
     ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-        Update: infer U
+        Update: infer U;
       }
       ? U
       : never
-    : never
+    : never;
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals;
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never) = never,
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
+  schema: keyof DatabaseWithoutInternals;
 }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-    : never
-
-export type CompositeTypes<
-  PublicCompositeTypeNameOrOptions extends
-    | keyof DefaultSchema["CompositeTypes"]
-    | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
-    schema: keyof DatabaseWithoutInternals
-  }
-    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never) = never,
-> = PublicCompositeTypeNameOrOptions extends {
-  schema: keyof DatabaseWithoutInternals
-}
-  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
-  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
-    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
-    : never
+    : never;
 
 export const Constants = {
   public: {
     Enums: {
       app_role: ["admin", "advocate", "staff"],
       charge_status: ["pending", "partially_paid", "paid", "cancelled"],
+      consultation_status: ["pending", "confirmed", "rescheduled", "completed", "cancelled"],
       matter_status: ["pending", "in_progress", "completed", "cancelled"],
-      matter_type: ["land", "litigation"],
+      matter_type: ["land", "litigation", "family", "immigration", "compliance", "advisory"],
+      payment_verification_status: ["pending", "verified", "rejected"],
     },
   },
-} as const
+} as const;

@@ -73,6 +73,24 @@ describe("client statement grouping", () => {
     expect(account.credit).toBe(5000);
     expect(account.lines[0]?.desc).toMatch(/unallocated credit/);
   });
+
+  it("excludes rejected payments from client statements completely", () => {
+    const groups = buildStatement(
+      charges,
+      [
+        { id: "p-ok", paid_on: "2026-02-01", receipt_number: "RC-0001", reference: null, amount: 20000, verification_status: "verified" },
+        { id: "p-bad", paid_on: "2026-02-02", receipt_number: "RC-0002", reference: "FAKE", amount: 50000, verification_status: "rejected" },
+      ],
+      [
+        { payment_id: "p-ok", charge_id: "c1", amount: 20000 },
+        { payment_id: "p-bad", charge_id: "c1", amount: 30000 },
+      ],
+      matters,
+    );
+    const totalCredit = groups.reduce((a, g) => a + g.credit, 0);
+    expect(totalCredit).toBe(20000);
+    expect(groups.some((g) => g.lines.some((l) => l.desc.includes("RC-0002")))).toBe(false);
+  });
 });
 
 function groupByKey(groups: ReturnType<typeof buildStatement>, key: string) {

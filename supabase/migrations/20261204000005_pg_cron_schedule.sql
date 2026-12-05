@@ -1,0 +1,23 @@
+-- ============================================================================
+-- 0005: pg_cron Hourly Reminder Schedule Setup Notes
+-- ============================================================================
+-- After deploying `send-reminders` to your self-owned Supabase Cloud project
+-- and storing `project_url` + `cron_secret` in Supabase Vault, run once in SQL Editor:
+--
+--   SELECT cron.schedule(
+--     'celawllp-send-reminders-hourly',
+--     '0 * * * *',
+--     $$
+--     SELECT net.http_post(
+--       url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'project_url') || '/functions/v1/send-reminders',
+--       headers := jsonb_build_object(
+--         'Content-Type', 'application/json',
+--         'x-cron-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret')
+--       ),
+--       body := '{}'::jsonb
+--     );
+--     $$
+--   );
+--
+-- This keeps production secrets out of migration files while ensuring hourly execution.
+SELECT 1;

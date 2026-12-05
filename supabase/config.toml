@@ -1,1 +1,70 @@
-project_id = "gbvzprcppmqslmjakxur"
+# Supabase CLI Configuration — C & E Law LLP (Shared Backend)
+# Link to your self-owned Supabase project with: supabase link --project-ref <YOUR_REF>
+project_id = "celawllp"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+extra_search_path = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "https://app.celawllp.com"
+additional_redirect_urls = [
+  "https://app.celawllp.com/auth-callback",
+  "https://app.celawllp.com/auth",
+  "http://localhost:3001/auth-callback",
+  "http://localhost:3001/auth"
+]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+# Passwordless email-code auth — strictly gated to @celawllp.com via Before User Created hook
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 600
+
+[auth.email.template.magic_link]
+subject = "Your C & E Staff Portal sign-in code"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.confirmation]
+subject = "Verify your C & E Staff Portal email"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.invite]
+subject = "You're invited to the C & E Staff Practice Portal"
+content_path = "./supabase/templates/invite.html"
+
+[auth.captcha]
+enabled = true
+provider = "turnstile"
+secret = "env(TURNSTILE_SECRET_KEY)"
+
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_restrict_company_email"
+
+[functions.submit-consultation]
+verify_jwt = false
+
+[functions.send-email]
+verify_jwt = false
+
+[functions.send-reminders]
+verify_jwt = false

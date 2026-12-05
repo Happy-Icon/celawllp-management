@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { errMsg, fetchProfiles } from "@/lib/queries";
-import { formatDate, formatDateTime, formatKsh, todayNairobi } from "@/lib/format";
-import { categoriesForMatter, categoryLabel, matterTotals, validateOtherExpense } from "@/lib/charge-categories";
+import { formatDate, formatDateTime, formatKsh, todayNairobi, toNairobiIso } from "@/lib/format";
+import { categoriesForMatter, categoryLabel, matterTotals, validateOtherExpense, type MatterType } from "@/lib/charge-categories";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/matters/$matterId")({
@@ -79,7 +79,7 @@ function MatterPage() {
   return (
     <div className="space-y-8">
       <div>
-        <Link to={isLit ? "/litigation" : "/land"} className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Back</Link>
+        <Link to={isLit ? "/litigation" : matter.matter_type === "land" ? "/land" : "/practice"} className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Back</Link>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="font-mono text-xs text-muted-foreground">{matter.matter_number}</p>
@@ -211,7 +211,7 @@ function AttendanceDialog({ matterId, profiles, onDone }: { matterId: string; pr
   const [err, setErr] = useState<string | null>(null);
   const save = useSave(async () => {
     const { error } = await supabase.from("court_attendances").insert({
-      matter_id: matterId, scheduled_at: new Date(`${f.at}:00+03:00`).toISOString(), court: f.court.trim() || null, purpose: f.purpose,
+      matter_id: matterId, scheduled_at: toNairobiIso(f.at), court: f.court.trim() || null, purpose: f.purpose,
       attending_advocate: f.advocate || null, fee: (f.fee || "0") as unknown as number, notes: f.notes.trim() || null, status: f.status, created_by: await uid(),
     });
     if (error) throw error;
@@ -245,10 +245,11 @@ function FilingDialog({ matterId, clientId, onDone }: { matterId: string; client
     const me = await uid();
     if (file) {
       const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
-      path = `matters/${matterId}/filings/${crypto.randomUUID()}.${ext}`;
+      path = `filings/${matterId}/${crypto.randomUUID()}.${ext}`;
       const up = await supabase.storage.from("documents").upload(path, file, { contentType: file.type });
       if (up.error) throw up.error;
-      await supabase.from("documents").insert({ client_id: clientId, matter_id: matterId, name: file.name, category: "filing receipt", storage_path: path, mime_type: file.type, size_bytes: file.size, uploaded_by: me });
+      const docIns = await supabase.from("documents").insert({ client_id: clientId, matter_id: matterId, name: file.name, category: "receipt", storage_path: path, mime_type: file.type, size_bytes: file.size, uploaded_by: me });
+      if (docIns.error) throw docIns.error;
     }
     const { error } = await supabase.from("court_filings").insert({ matter_id: matterId, filed_on: f.on, description: f.desc.trim(), fee: (f.fee || "0") as unknown as number, notes: f.notes.trim() || null, receipt_path: path, receipt_mime: file?.type ?? null, created_by: me });
     if (error) throw error;
@@ -268,7 +269,7 @@ function FilingDialog({ matterId, clientId, onDone }: { matterId: string; client
   );
 }
 
-function OtherExpenseDialog({ matterId, clientId, mtype, onDone }: { matterId: string; clientId: string; mtype: "land" | "litigation"; onDone: () => void }) {
+function OtherExpenseDialog({ matterId, clientId, mtype, onDone }: { matterId: string; clientId: string; mtype: MatterType; onDone: () => void }) {
   const blank = { category: "other", on: todayNairobi(), explain: "", amount: "", due: "", notes: "" };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(blank);
