@@ -10,7 +10,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { errMsg } from "@/lib/queries";
 import { formatKsh, todayNairobi } from "@/lib/format";
 import { categoryLabel, matterTypeLabel } from "@/lib/charge-categories";
-import { PAYMENT_METHODS, methodFields, validateEvidence, validateReference } from "@/lib/payment-rules";
+import {
+  PAYMENT_METHODS,
+  methodFields,
+  validateEvidence,
+  validateReference,
+} from "@/lib/payment-rules";
+import { useCurrentUser } from "@/hooks/use-current-user";
 
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 type Client = { id: string; full_name: string; client_number: string | null };
@@ -41,6 +47,8 @@ export function PaymentDialog({
   label?: string;
   small?: boolean;
 }) {
+  const { data: me } = useCurrentUser();
+  const canAccessPrivateStorage = me?.isAdmin === true && me.assuranceLevel === "aal2";
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(() => blank(clientId, matterId));
   const [selCharge, setSelCharge] = useState<string>(chargeId ?? "auto");
@@ -86,7 +94,9 @@ export function PaymentDialog({
       return data;
     },
   });
-  const openCharges = (outstanding.data ?? []).filter((c) => !f.matter_id || c.matter_id === f.matter_id || c.id === chargeId);
+  const openCharges = (outstanding.data ?? []).filter(
+    (c) => !f.matter_id || c.matter_id === f.matter_id || c.id === chargeId,
+  );
 
   useEffect(() => {
     if (!file || !file.type.startsWith("image/")) {
@@ -110,9 +120,20 @@ export function PaymentDialog({
     mutationFn: async () => {
       let path: string | null = null;
       if (file) {
-        const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+        if (!canAccessPrivateStorage)
+          throw new Error(
+            "Private payment evidence upload is temporarily restricted to administrators with verified MFA.",
+          );
+        const ext =
+          file.name
+            .split(".")
+            .pop()
+            ?.toLowerCase()
+            .replace(/[^a-z0-9]/g, "") || "bin";
         path = `payments/${requestId.current}/evidence.${ext}`;
-        const { error } = await supabase.storage.from("documents").upload(path, file, { contentType: file.type, upsert: false });
+        const { error } = await supabase.storage
+          .from("documents")
+          .upload(path, file, { contentType: file.type, upsert: false });
         if (error && !/exists/i.test(error.message)) throw error;
       }
       const { data, error } = await supabase.rpc("record_charge_payment", {
@@ -150,14 +171,28 @@ export function PaymentDialog({
     if (save.isPending) return;
     setErr(null);
     if (!f.client_id) return setErr("Select a client.");
-    if (!AMOUNT.test(f.amount) || Number(f.amount) <= 0) return setErr("Enter a valid amount, e.g. 25000.00");
+    if (!AMOUNT.test(f.amount) || Number(f.amount) <= 0)
+      return setErr("Enter a valid amount, e.g. 25000.00");
+    if (rules.evidenceRequired && !canAccessPrivateStorage) {
+      return setErr(
+        "This payment method requires evidence. Ask an administrator to record it until secure evidence upload is available.",
+      );
+    }
+    if (file && !canAccessPrivateStorage) {
+      return setErr(
+        "Private evidence upload is temporarily restricted to administrators with verified MFA.",
+      );
+    }
     const r = validateReference(f.reference, f.method) ?? validateEvidence(file, f.method);
     if (r) return setErr(r);
     save.mutate();
   };
 
   const accept = useMemo(
-    () => (rules.evidenceImagesOnly ? "image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,application/pdf"),
+    () =>
+      rules.evidenceImagesOnly
+        ? "image/jpeg,image/png,image/webp"
+        : "image/jpeg,image/png,image/webp,application/pdf",
     [rules.evidenceImagesOnly],
   );
 
@@ -243,7 +278,10 @@ export function PaymentDialog({
               {openCharges
                 .filter((c): c is typeof c & { id: string } => !!c.id)
                 .map((c) => (
-                  <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded p-1.5 text-sm hover:bg-muted/60">
+                  <label
+                    key={c.id}
+                    className="flex cursor-pointer items-start gap-2 rounded p-1.5 text-sm hover:bg-muted/60"
+                  >
                     <input
                       type="radio"
                       className="mt-1"
@@ -252,17 +290,21 @@ export function PaymentDialog({
                       onChange={() => setSelCharge(c.id)}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="font-medium">{categoryLabel(c.category)}</span> — {c.description}
+                      <span className="font-medium">{categoryLabel(c.category)}</span> —{" "}
+                      {c.description}
                       <span className="block text-xs text-muted-foreground">
                         Charged {formatKsh(c.amount)} · paid {formatKsh(c.amount_paid)} ·{" "}
-                        <span className="font-medium text-foreground">outstanding {formatKsh(c.balance)}</span>
+                        <span className="font-medium text-foreground">
+                          outstanding {formatKsh(c.balance)}
+                        </span>
                       </span>
                     </span>
                   </label>
                 ))}
               {openCharges.length === 0 && (
                 <p className="p-1.5 text-sm text-muted-foreground">
-                  No outstanding charges{f.matter_id ? " on this matter" : " for this client"} — the payment will be held as unallocated credit.
+                  No outstanding charges{f.matter_id ? " on this matter" : " for this client"} — the
+                  payment will be held as unallocated credit.
                 </p>
               )}
             </div>
@@ -272,10 +314,19 @@ export function PaymentDialog({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Amount (KSh) *">
-          <Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+          <Input
+            inputMode="decimal"
+            value={f.amount}
+            onChange={(e) => setF({ ...f, amount: e.target.value })}
+          />
         </Field>
         <Field label="Date paid *">
-          <Input type="date" value={f.paid_on} max={todayNairobi()} onChange={(e) => setF({ ...f, paid_on: e.target.value })} />
+          <Input
+            type="date"
+            value={f.paid_on}
+            max={todayNairobi()}
+            onChange={(e) => setF({ ...f, paid_on: e.target.value })}
+          />
         </Field>
         <Field label="Payment method *">
           <select
@@ -306,49 +357,76 @@ export function PaymentDialog({
         )}
       </div>
 
-      <Field label={rules.evidenceRequired ? "M-Pesa screenshot or photo of payment *" : "Supporting evidence (optional)"}>
-        <input
-          ref={fileInput}
-          type="file"
-          accept={accept}
-          className="hidden"
-          aria-label="Payment evidence"
-          onChange={(e) => {
-            const x = e.target.files?.[0] ?? null;
-            e.target.value = "";
-            const v = validateEvidence(x, f.method);
-            if (x && v) {
-              setErr(v);
-              return;
-            }
-            setErr(null);
-            setFile(x);
-          }}
-        />
-        {file ? (
-          <div className="flex items-start gap-3 rounded-md border bg-muted/40 p-3">
-            {preview ? (
-              <img src={preview} alt="Selected evidence" className="h-28 w-auto max-w-[60%] rounded border object-contain" />
+      <Field
+        label={
+          rules.evidenceRequired
+            ? "M-Pesa screenshot or photo of payment *"
+            : "Supporting evidence (optional)"
+        }
+      >
+        {canAccessPrivateStorage ? (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept={accept}
+              className="hidden"
+              aria-label="Payment evidence"
+              onChange={(e) => {
+                const x = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                const v = validateEvidence(x, f.method);
+                if (x && v) {
+                  setErr(v);
+                  return;
+                }
+                setErr(null);
+                setFile(x);
+              }}
+            />
+            {file ? (
+              <div className="flex items-start gap-3 rounded-md border bg-muted/40 p-3">
+                {preview ? (
+                  <img
+                    src={preview}
+                    alt="Selected evidence"
+                    className="h-28 w-auto max-w-[60%] rounded border object-contain"
+                  />
+                ) : (
+                  <span className="text-sm">PDF</span>
+                )}
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="truncate font-medium">{file.name}</p>
+                  <p className="text-muted-foreground">{(file.size / 1024).toFixed(0)} KB</p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setFile(null)}
+                  aria-label="Remove file"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
             ) : (
-              <span className="text-sm">PDF</span>
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="flex w-full flex-col items-center gap-1 rounded-md border-2 border-dashed border-input p-5 text-sm text-muted-foreground hover:border-primary hover:text-foreground"
+              >
+                <Upload className="h-5 w-5" />
+                {rules.evidenceImagesOnly
+                  ? "Choose an image (JPG, PNG or WebP, up to 5 MB)"
+                  : "Choose an image or PDF (up to 5 MB)"}
+              </button>
             )}
-            <div className="min-w-0 flex-1 text-sm">
-              <p className="truncate font-medium">{file.name}</p>
-              <p className="text-muted-foreground">{(file.size / 1024).toFixed(0)} KB</p>
-            </div>
-            <Button type="button" variant="ghost" size="icon" onClick={() => setFile(null)} aria-label="Remove file">
-              <X className="h-4 w-4" />
-            </Button>
-          </div>
+          </>
         ) : (
-          <button
-            type="button"
-            onClick={() => fileInput.current?.click()}
-            className="flex w-full flex-col items-center gap-1 rounded-md border-2 border-dashed border-input p-5 text-sm text-muted-foreground hover:border-primary hover:text-foreground"
-          >
-            <Upload className="h-5 w-5" />
-            {rules.evidenceImagesOnly ? "Choose an image (JPG, PNG or WebP, up to 5 MB)" : "Choose an image or PDF (up to 5 MB)"}
-          </button>
+          <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+            Private evidence upload is temporarily disabled for non-administrator accounts while
+            secure server-side upload is prepared.
+          </p>
         )}
       </Field>
 
@@ -362,7 +440,8 @@ export function PaymentDialog({
       </Field>
 
       <p className="text-xs text-muted-foreground">
-        Starts as “Pending verification”. Rejecting a payment automatically reverses its charge allocations.
+        Starts as “Pending verification”. Rejecting a payment automatically reverses its charge
+        allocations.
       </p>
       {err && <p className="text-sm text-destructive">{err}</p>}
     </FormDialog>

@@ -10,6 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "check:client-secrets": "node scripts/check-client-secrets.mjs",
+    "check:management-db": "node scripts/check-management-db.mjs",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -39,6 +41,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.575.0",
+    "postgres": "^3.4.10",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "sonner": "^2.0.7",

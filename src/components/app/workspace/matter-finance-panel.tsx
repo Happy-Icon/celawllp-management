@@ -1,0 +1,798 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Printer } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { formatDate, formatDateTime, formatKsh } from "@/lib/format";
+import type { MatterDocumentRow } from "@/server/management-db.server";
+import { listAttendanceFeeTasks } from "@/server/modules/court-diary.functions";
+import {
+  listPaymentPurposeCategories,
+  postFinancialTransactionV2,
+  readFinancialStatement,
+  recordFinancialAgreement,
+  verifyFinancialPosting,
+} from "@/server/modules/finance.functions";
+
+type EntryKind = "receipt" | "expense";
+type FundClass = "legal_fee" | "client_funds" | "third_party_disbursement";
+type PaymentMethod = "mpesa" | "bank_transfer" | "cheque" | "other";
+type PracticeGroup = "civil_litigation" | "criminal_litigation" | "conveyancing" | "general";
+
+function resolvePracticeGroup(categoryCode: string | null | undefined): PracticeGroup {
+  if (categoryCode === "civil_litigation") return "civil_litigation";
+  if (categoryCode === "criminal_litigation") return "criminal_litigation";
+  if (categoryCode === "conveyancing") return "conveyancing";
+  return "general";
+}
+
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const FUND_CLASS_LABELS: Record<FundClass, string> = {
+  legal_fee: "Legal Fees",
+  client_funds: "Client Funds",
+  third_party_disbursement: "Third-Party Disbursements",
+};
+
+const METHOD_LABELS: Record<PaymentMethod, string> = {
+  mpesa: "M-Pesa",
+  bank_transfer: "Bank Transfer",
+  cheque: "Cheque",
+  other: "Other",
+};
+
+export function MatterFinancePanel({
+  matterId,
+  categoryCode,
+  documents,
+  isAdmin,
+  currentUserId,
+}: {
+  matterId: string;
+  categoryCode?: string | null;
+  documents: MatterDocumentRow[];
+  isAdmin: boolean;
+  currentUserId: string;
+}) {
+  const queryClient = useQueryClient();
+  const practiceGroup = resolvePracticeGroup(categoryCode);
+
+  const [entryKind, setEntryKind] = useState<EntryKind>("receipt");
+  const [fundClass, setFundClass] = useState<FundClass>("legal_fee");
+  const [purposeChoice, setPurposeChoice] = useState("");
+  const [customPurpose, setCustomPurpose] = useState("");
+  const [amount, setAmount] = useState("");
+  const [transactionDate, setTransactionDate] = useState(() => todayIsoDate());
+  const [method, setMethod] = useState<PaymentMethod>("mpesa");
+  const [transactionCode, setTransactionCode] = useState("");
+  const [payerName, setPayerName] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [chequeNumber, setChequeNumber] = useState("");
+  const [otherDescription, setOtherDescription] = useState("");
+  const [reference, setReference] = useState("");
+  const [evidenceDocumentId, setEvidenceDocumentId] = useState("");
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+
+  const [billCategory, setBillCategory] = useState("Legal fees");
+  const [billDescription, setBillDescription] = useState("");
+  const [billFundClass, setBillFundClass] = useState<FundClass>("legal_fee");
+  const [billAmount, setBillAmount] = useState("");
+  const [billAttendanceId, setBillAttendanceId] = useState("");
+  const [billRequestId, setBillRequestId] = useState(() => crypto.randomUUID());
+
+  const [verifyTargetId, setVerifyTargetId] = useState<string | null>(null);
+  const [verifyReason, setVerifyReason] = useState("");
+  const [verifyRequestId, setVerifyRequestId] = useState(() => crypto.randomUUID());
+
+  const statementQuery = useQuery({
+    queryKey: ["workspace-financial-statement", matterId],
+    queryFn: () => readFinancialStatement({ data: { matterId } }),
+  });
+
+  const purposeCategoriesQuery = useQuery({
+    queryKey: ["workspace-payment-purposes", practiceGroup],
+    queryFn: () => listPaymentPurposeCategories({ data: { practiceGroup } }),
+  });
+
+  const feeTasksQuery = useQuery({
+    queryKey: ["workspace-attendance-fee-tasks"],
+    queryFn: () => listAttendanceFeeTasks(),
+  });
+
+  const matterFeeTasks = useMemo(
+    () => (feeTasksQuery.data ?? []).filter((task) => task.matter_id === matterId),
+    [feeTasksQuery.data, matterId],
+  );
+
+  const purposeOptions = useMemo(
+    () => (purposeCategoriesQuery.data ?? []).filter((item) => item.is_enabled),
+    [purposeCategoriesQuery.data],
+  );
+
+  const agreementMutation = useMutation({
+    mutationFn: recordFinancialAgreement,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-financial-statement", matterId] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-matters"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-attendance-fee-tasks"] }),
+      ]);
+      setBillDescription("");
+      setBillAmount("");
+      setBillAttendanceId("");
+      setBillRequestId(crypto.randomUUID());
+      toast.success("Agreed / billed fee item recorded.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not record fee item.");
+    },
+  });
+
+  const postMutation = useMutation({
+    mutationFn: postFinancialTransactionV2,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-financial-statement", matterId] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-matters"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+      ]);
+      setPurposeChoice("");
+      setCustomPurpose("");
+      setAmount("");
+      setTransactionCode("");
+      setPayerName("");
+      setBankName("");
+      setChequeNumber("");
+      setOtherDescription("");
+      setReference("");
+      setEvidenceDocumentId("");
+      setRequestId(crypto.randomUUID());
+      toast.success("Financial entry recorded.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Financial posting is unavailable.");
+    },
+  });
+
+  const verifyMutation = useMutation({
+    mutationFn: verifyFinancialPosting,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-financial-statement", matterId] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-matters"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+      ]);
+      setVerifyTargetId(null);
+      setVerifyReason("");
+      setVerifyRequestId(crypto.randomUUID());
+      toast.success("Cheque clearance recorded.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Verification failed.");
+    },
+  });
+
+  function submitAgreement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    agreementMutation.mutate({
+      data: {
+        matterId,
+        categoryLabel: billCategory,
+        description: billDescription,
+        fundClass: billFundClass,
+        amount: billAmount,
+        attendanceId: billAttendanceId || null,
+        requestId: billRequestId,
+      },
+    });
+  }
+
+  function submitPosting(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const resolvedPurpose =
+      purposeChoice === "__custom__" ? customPurpose.trim() : purposeChoice.trim();
+    if (!resolvedPurpose) {
+      toast.error("Select or specify a payment purpose.");
+      return;
+    }
+
+    const methodDetails =
+      method === "mpesa"
+        ? { method: "mpesa" as const, transactionCode, payerName }
+        : method === "bank_transfer"
+          ? { method: "bank_transfer" as const, bankName, payerName }
+          : method === "cheque"
+            ? { method: "cheque" as const, chequeNumber, bankName }
+            : { method: "other" as const, description: otherDescription };
+
+    postMutation.mutate({
+      data: {
+        matterId,
+        entryKind,
+        purpose: resolvedPurpose,
+        fundClass,
+        amount,
+        methodDetails,
+        reference:
+          method === "mpesa"
+            ? transactionCode.trim() || null
+            : method === "cheque"
+              ? chequeNumber.trim() || null
+              : reference.trim() || null,
+        evidenceDocumentId: evidenceDocumentId || null,
+        transactionDate: transactionDate || null,
+        requestId,
+      },
+    });
+  }
+
+  function submitVerification(postingId: string, outcome: "cleared" | "rejected") {
+    verifyMutation.mutate({
+      data: {
+        postingId,
+        outcome,
+        reason: verifyReason,
+        requestId: verifyRequestId,
+      },
+    });
+  }
+
+  if (statementQuery.isLoading) {
+    return <p className="text-sm text-muted-foreground">Loading file financial ledger…</p>;
+  }
+
+  if (statementQuery.isError || !statementQuery.data) {
+    return (
+      <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
+        Financial ledger could not be verified for this file.
+      </div>
+    );
+  }
+
+  const statement = statementQuery.data;
+  const totals = statement.totals;
+  const agreementTotals = statement.agreement_totals;
+
+  return (
+    <section className="space-y-4 rounded-lg border bg-card p-5">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-semibold">File Financial Ledger &amp; Statement</h3>
+            <Badge variant="outline">{statement.financial_status}</Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Legal fees, client funds, and third-party disbursements are tracked separately from
+            legal status.
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+          <Printer className="h-4 w-4" /> Print File Statement
+        </Button>
+      </div>
+
+      {statement.legacy_items_unreconciled && (
+        <div className="no-print rounded-md border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-900">
+          Historical billing records prior to the separated ledger remain preserved in an
+          unreconciled legacy view until approved reconciliation.
+        </div>
+      )}
+
+      <div className="rounded-lg border p-4 print:border-0 print:p-0">
+        <div className="flex flex-wrap justify-between gap-4 border-b pb-3">
+          <div>
+            <h4 className="text-lg font-semibold">{statement.firm_name}</h4>
+            <p className="text-xs text-muted-foreground">
+              Per-File Financial Statement · {statement.matter_number}
+              {statement.external_case_number ? ` · Court ${statement.external_case_number}` : ""}
+            </p>
+          </div>
+          <div className="text-xs sm:text-right">
+            <p className="font-medium">{statement.client_name}</p>
+            <p className="text-muted-foreground">
+              Lawyer: {statement.responsible_lawyer_name ?? "Assigned"} · Legal Status:{" "}
+              <span className="uppercase">{statement.legal_status.replace(/_/g, " ")}</span> ·
+              Payment Status: <span className="font-semibold">{statement.financial_status}</span>
+            </p>
+            <p className="text-muted-foreground">
+              Generated {formatDateTime(statement.generated_at)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Total Billed / Agreed</p>
+            <p className="mt-1 text-base font-semibold">
+              {formatKsh(agreementTotals.total_billed)}
+            </p>
+          </div>
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Total Payments Received</p>
+            <p className="mt-1 text-base font-semibold">
+              {formatKsh(agreementTotals.total_received)}
+            </p>
+          </div>
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Total Expenses &amp; Disbursements</p>
+            <p className="mt-1 text-base font-semibold">{formatKsh(totals.expenses)}</p>
+          </div>
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Outstanding Balance</p>
+            <p className="mt-1 text-base font-semibold">
+              {formatKsh(agreementTotals.outstanding_balance)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Legal Fees</p>
+            <p className="mt-1 font-semibold">
+              Billed: {formatKsh(agreementTotals.legal_fees_billed)}
+            </p>
+            <p className="text-muted-foreground">
+              Received: {formatKsh(totals.legal_fees_received)} · Expenses:{" "}
+              {formatKsh(totals.legal_fee_expenses)}
+            </p>
+          </div>
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Client Funds</p>
+            <p className="mt-1 font-semibold">
+              Billed: {formatKsh(agreementTotals.client_funds_billed)}
+            </p>
+            <p className="text-muted-foreground">
+              Received: {formatKsh(totals.client_funds_received)} · Expenses:{" "}
+              {formatKsh(totals.client_funds_expenses)}
+            </p>
+          </div>
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Third-Party Disbursements</p>
+            <p className="mt-1 font-semibold">
+              Billed: {formatKsh(agreementTotals.third_party_billed)}
+            </p>
+            <p className="text-muted-foreground">
+              Received: {formatKsh(totals.third_party_received)} · Expenses:{" "}
+              {formatKsh(totals.third_party_expenses)}
+            </p>
+          </div>
+          <div className="rounded-md border p-3 text-xs">
+            <p className="text-muted-foreground">Pending Cheque Clearance</p>
+            <p className="mt-1 font-semibold">{formatKsh(totals.pending_cheque_amount)}</p>
+            <p className="text-muted-foreground">Status: {statement.financial_status}</p>
+          </div>
+        </div>
+
+        {(statement.method_breakdown.length > 0 || statement.purpose_breakdown.length > 0) && (
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <div className="rounded-md border p-3 text-xs">
+              <p className="font-semibold">Payment Method Breakdown</p>
+              <div className="mt-1.5 space-y-1">
+                {statement.method_breakdown.map((row) => (
+                  <div key={row.method} className="flex justify-between">
+                    <span>{METHOD_LABELS[row.method as PaymentMethod] ?? row.method}</span>
+                    <span>
+                      In: {formatKsh(row.received)} · Out: {formatKsh(row.expenses)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-md border p-3 text-xs">
+              <p className="font-semibold">Payment Purpose Breakdown</p>
+              <div className="mt-1.5 space-y-1">
+                {statement.purpose_breakdown.map((row) => (
+                  <div key={row.purpose} className="flex justify-between">
+                    <span>{row.purpose}</span>
+                    <span>
+                      In: {formatKsh(row.received)} · Out: {formatKsh(row.expenses)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {statement.agreements.length > 0 && (
+          <div className="mt-4 overflow-x-auto rounded-md border">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-muted/50">
+                <tr>
+                  <th className="p-2.5">Date</th>
+                  <th className="p-2.5">Agreed / Billed Item</th>
+                  <th className="p-2.5">Description</th>
+                  <th className="p-2.5">Bucket</th>
+                  <th className="p-2.5">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {statement.agreements.map((item) => (
+                  <tr key={item.id} className="border-t">
+                    <td className="p-2.5 whitespace-nowrap">{formatDateTime(item.recorded_at)}</td>
+                    <td className="p-2.5 font-medium">{item.category_label}</td>
+                    <td className="p-2.5">{item.description}</td>
+                    <td className="p-2.5">{FUND_CLASS_LABELS[item.fund_class]}</td>
+                    <td className="p-2.5 font-medium whitespace-nowrap">
+                      {formatKsh(item.amount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="mt-4 overflow-x-auto rounded-md border">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-muted/50">
+              <tr>
+                <th className="p-2.5">Date</th>
+                <th className="p-2.5">Type</th>
+                <th className="p-2.5">Purpose</th>
+                <th className="p-2.5">Bucket</th>
+                <th className="p-2.5">Method &amp; Reference</th>
+                <th className="p-2.5">Amount</th>
+                <th className="p-2.5">Recorded By</th>
+                <th className="no-print p-2.5">Clearance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {statement.transactions.map((tx) => {
+                const canVerifyCheque =
+                  isAdmin &&
+                  tx.method === "cheque" &&
+                  tx.verification === null &&
+                  tx.actor_id !== currentUserId;
+                return (
+                  <tr key={tx.id} className="border-t align-top">
+                    <td className="p-2.5 whitespace-nowrap">
+                      {tx.transaction_date
+                        ? formatDate(tx.transaction_date)
+                        : formatDateTime(tx.recorded_at)}
+                    </td>
+                    <td className="p-2.5 capitalize">{tx.entry_kind}</td>
+                    <td className="p-2.5 font-medium">{tx.purpose}</td>
+                    <td className="p-2.5">{FUND_CLASS_LABELS[tx.fund_class]}</td>
+                    <td className="p-2.5">
+                      <div>{METHOD_LABELS[tx.method]}</div>
+                      <div className="text-muted-foreground">
+                        {tx.reference ? `Ref: ${tx.reference}` : "No reference"}
+                        {tx.method_details.bank_name ? ` · ${tx.method_details.bank_name}` : ""}
+                        {tx.method_details.payer_name ? ` · ${tx.method_details.payer_name}` : ""}
+                        {tx.method_details.description ? ` · ${tx.method_details.description}` : ""}
+                      </div>
+                    </td>
+                    <td className="p-2.5 font-medium whitespace-nowrap">{formatKsh(tx.amount)}</td>
+                    <td className="p-2.5">{tx.actor_name ?? "Firm member"}</td>
+                    <td className="no-print p-2.5">
+                      {tx.method === "cheque" ? (
+                        <div className="space-y-1.5">
+                          <span className="capitalize">
+                            {tx.verification ?? "Pending clearance"}
+                          </span>
+                          {canVerifyCheque && (
+                            <div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setVerifyTargetId(verifyTargetId === tx.id ? null : tx.id);
+                                  setVerifyReason("");
+                                  setVerifyRequestId(crypto.randomUUID());
+                                }}
+                              >
+                                Verify
+                              </Button>
+                            </div>
+                          )}
+                          {verifyTargetId === tx.id && (
+                            <div className="mt-2 space-y-2 rounded border bg-background p-2">
+                              <Input
+                                value={verifyReason}
+                                onChange={(e) => setVerifyReason(e.target.value)}
+                                placeholder="Clearance/rejection reason"
+                              />
+                              <div className="flex gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={verifyMutation.isPending || !verifyReason.trim()}
+                                  onClick={() => submitVerification(tx.id, "cleared")}
+                                >
+                                  Clear
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="destructive"
+                                  disabled={verifyMutation.isPending || !verifyReason.trim()}
+                                  onClick={() => submitVerification(tx.id, "rejected")}
+                                >
+                                  Reject
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">Posted</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {statement.transactions.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="p-4 text-center text-muted-foreground">
+                    No transactions recorded in the separated file ledger yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <form
+        onSubmit={submitAgreement}
+        className="no-print grid gap-3 rounded-md border p-4 md:grid-cols-2"
+      >
+        <h4 className="text-sm font-semibold md:col-span-2">Record Agreed Fee / Billed Item</h4>
+        <select
+          aria-label="Fee purpose category"
+          className="h-10 rounded-md border bg-background px-3 text-sm"
+          value={billCategory}
+          onChange={(e) => setBillCategory(e.target.value)}
+        >
+          {(purposeOptions.length > 0
+            ? purposeOptions
+            : [{ id: "default", label: "Legal fees" }]
+          ).map((item) => (
+            <option key={item.id} value={item.label}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Billing fund classification"
+          className="h-10 rounded-md border bg-background px-3 text-sm"
+          value={billFundClass}
+          onChange={(e) => setBillFundClass(e.target.value as FundClass)}
+        >
+          <option value="legal_fee">Legal Fees</option>
+          <option value="client_funds">Client Funds</option>
+          <option value="third_party_disbursement">Third-Party Disbursement</option>
+        </select>
+        <Input
+          required
+          maxLength={300}
+          value={billDescription}
+          onChange={(e) => setBillDescription(e.target.value)}
+          placeholder="Description (e.g., Agreed instruction fee)"
+        />
+        <Input
+          required
+          inputMode="decimal"
+          value={billAmount}
+          onChange={(e) => setBillAmount(e.target.value)}
+          placeholder="Agreed amount (KSh, e.g. 50000.00)"
+        />
+        {matterFeeTasks.length > 0 && (
+          <select
+            aria-label="Link court attendance fee task"
+            className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-2"
+            value={billAttendanceId}
+            onChange={(e) => setBillAttendanceId(e.target.value)}
+          >
+            <option value="">Optional: Link to scheduled court attendance task</option>
+            {matterFeeTasks.map((task) => (
+              <option key={task.attendance_id} value={task.attendance_id}>
+                {task.purpose} · {formatDateTime(task.scheduled_at)}
+              </option>
+            ))}
+          </select>
+        )}
+        <div className="md:col-span-2">
+          <Button type="submit" size="sm" variant="outline" disabled={agreementMutation.isPending}>
+            {agreementMutation.isPending ? "Saving…" : "Record Billed / Agreed Fee"}
+          </Button>
+        </div>
+      </form>
+
+      {!statement.posting_enabled ? (
+        <div className="no-print rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+          Financial posting is disabled pending firm and accountant approval of reference, evidence,
+          cheque clearance, VAT, and reversal policies.
+        </div>
+      ) : (
+        <form
+          onSubmit={submitPosting}
+          className="no-print grid gap-3 rounded-md border p-4 md:grid-cols-2"
+        >
+          <h4 className="text-sm font-semibold md:col-span-2">Record Payment or Expense</h4>
+          <select
+            aria-label="Entry kind"
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+            value={entryKind}
+            onChange={(e) => setEntryKind(e.target.value as EntryKind)}
+          >
+            <option value="receipt">Receipt (Payment received)</option>
+            <option value="expense">Expense / Disbursement paid</option>
+          </select>
+          <select
+            aria-label="Fund classification"
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+            value={fundClass}
+            onChange={(e) => setFundClass(e.target.value as FundClass)}
+          >
+            <option value="legal_fee">Legal Fees</option>
+            <option value="client_funds">Client Funds</option>
+            <option value="third_party_disbursement">Third-Party Disbursement</option>
+          </select>
+          <select
+            required
+            aria-label="Payment purpose"
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+            value={purposeChoice}
+            onChange={(e) => setPurposeChoice(e.target.value)}
+          >
+            <option value="">Select payment / expense purpose *</option>
+            {purposeOptions.map((item) => (
+              <option key={item.id} value={item.label}>
+                {item.label}
+              </option>
+            ))}
+            <option value="__custom__">Other specified purpose (enter below)</option>
+          </select>
+          {purposeChoice === "__custom__" && (
+            <Input
+              required
+              maxLength={200}
+              value={customPurpose}
+              onChange={(e) => setCustomPurpose(e.target.value)}
+              placeholder="Specify payment / expense purpose"
+            />
+          )}
+          <Input
+            required
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Amount (KSh, e.g. 10000.00)"
+          />
+          <Input
+            type="date"
+            aria-label="Transaction date"
+            value={transactionDate}
+            onChange={(e) => setTransactionDate(e.target.value)}
+          />
+          <select
+            aria-label="Payment method"
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+            value={method}
+            onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+          >
+            <option value="mpesa">M-Pesa</option>
+            <option value="bank_transfer">Bank Transfer</option>
+            <option value="cheque">Cheque</option>
+            <option value="other">Other</option>
+          </select>
+
+          {method === "mpesa" && (
+            <>
+              <Input
+                required
+                maxLength={80}
+                value={transactionCode}
+                onChange={(e) => setTransactionCode(e.target.value)}
+                placeholder="M-Pesa transaction code (e.g. QAB12345)"
+              />
+              <Input
+                required
+                maxLength={200}
+                value={payerName}
+                onChange={(e) => setPayerName(e.target.value)}
+                placeholder="Person who made the payment"
+              />
+            </>
+          )}
+
+          {method === "bank_transfer" && (
+            <>
+              <Input
+                required
+                maxLength={120}
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="Bank name"
+              />
+              <Input
+                required
+                maxLength={120}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                placeholder="Bank transaction reference number"
+              />
+              <Input
+                required
+                maxLength={200}
+                value={payerName}
+                onChange={(e) => setPayerName(e.target.value)}
+                placeholder="Account or payer details"
+              />
+            </>
+          )}
+
+          {method === "cheque" && (
+            <>
+              <Input
+                required
+                maxLength={80}
+                value={chequeNumber}
+                onChange={(e) => setChequeNumber(e.target.value)}
+                placeholder="Cheque number"
+              />
+              <Input
+                required
+                maxLength={120}
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="Issuing bank name"
+              />
+            </>
+          )}
+
+          {method === "other" && (
+            <>
+              <Input
+                required
+                maxLength={200}
+                value={otherDescription}
+                onChange={(e) => setOtherDescription(e.target.value)}
+                placeholder="Payment method description"
+              />
+              <Input
+                maxLength={120}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                placeholder="Reference number (where available)"
+              />
+            </>
+          )}
+
+          <select
+            aria-label="Supporting receipt document"
+            className="h-10 rounded-md border bg-background px-3 text-sm"
+            required={method === "mpesa"}
+            value={evidenceDocumentId}
+            onChange={(e) => setEvidenceDocumentId(e.target.value)}
+          >
+            <option value="">
+              {method === "mpesa"
+                ? "Select uploaded M-Pesa screenshot/receipt *"
+                : "Supporting receipt (optional)"}
+            </option>
+            {documents.map((doc) => (
+              <option key={doc.id} value={doc.id}>
+                {doc.name} ({doc.category})
+              </option>
+            ))}
+          </select>
+
+          <div className="md:col-span-2">
+            <Button type="submit" disabled={postMutation.isPending}>
+              {postMutation.isPending ? "Recording…" : "Record Entry"}
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}

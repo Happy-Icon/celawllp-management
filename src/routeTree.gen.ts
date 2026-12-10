@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthCallbackRouteImport } from './routes/auth-callback'
+import { Route as LawyerApplicationRouteImport } from './routes/lawyer-application'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedAuditLogsRouteImport } from './routes/_authenticated/audit-logs'
 import { Route as AuthenticatedBillingRouteImport } from './routes/_authenticated/billing'
@@ -20,6 +21,7 @@ import { Route as AuthenticatedClientsRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedConsultationsRouteImport } from './routes/_authenticated/consultations'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedDocumentsRouteImport } from './routes/_authenticated/documents'
+import { Route as AuthenticatedGoogleCalendarCallbackRouteImport } from './routes/_authenticated/google-calendar-callback'
 import { Route as AuthenticatedLandRouteImport } from './routes/_authenticated/land'
 import { Route as AuthenticatedLitigationRouteImport } from './routes/_authenticated/litigation'
 import { Route as AuthenticatedPracticeRouteImport } from './routes/_authenticated/practice'
@@ -28,6 +30,7 @@ import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedStatementsRouteImport } from './routes/_authenticated/statements'
 import { Route as AuthenticatedUsersRouteImport } from './routes/_authenticated/users'
 import { Route as AuthenticatedWebsiteRouteImport } from './routes/_authenticated/website'
+import { Route as AuthenticatedWorkspaceRouteImport } from './routes/_authenticated/workspace'
 import { Route as AuthenticatedClientsClientIdRouteImport } from './routes/_authenticated/clients.$clientId'
 import { Route as AuthenticatedMattersMatterIdRouteImport } from './routes/_authenticated/matters.$matterId'
 
@@ -48,6 +51,11 @@ const AuthRoute = AuthRouteImport.update({
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth-callback',
   path: '/auth-callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LawyerApplicationRoute = LawyerApplicationRouteImport.update({
+  id: '/lawyer-application',
+  path: '/lawyer-application',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -86,6 +94,12 @@ const AuthenticatedDocumentsRoute = AuthenticatedDocumentsRouteImport.update({
   path: '/documents',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedGoogleCalendarCallbackRoute =
+  AuthenticatedGoogleCalendarCallbackRouteImport.update({
+    id: '/google-calendar-callback',
+    path: '/google-calendar-callback',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedLandRoute = AuthenticatedLandRouteImport.update({
   id: '/land',
   path: '/land',
@@ -126,6 +140,11 @@ const AuthenticatedWebsiteRoute = AuthenticatedWebsiteRouteImport.update({
   path: '/website',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedWorkspaceRoute = AuthenticatedWorkspaceRouteImport.update({
+  id: '/workspace',
+  path: '/workspace',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedClientsClientIdRoute =
   AuthenticatedClientsClientIdRouteImport.update({
     id: '/$clientId',
@@ -143,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/auth-callback': typeof AuthCallbackRoute
+  '/lawyer-application': typeof LawyerApplicationRoute
   '/reset-password': typeof ResetPasswordRoute
   '/audit-logs': typeof AuthenticatedAuditLogsRoute
   '/billing': typeof AuthenticatedBillingRoute
@@ -150,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/consultations': typeof AuthenticatedConsultationsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/documents': typeof AuthenticatedDocumentsRoute
+  '/google-calendar-callback': typeof AuthenticatedGoogleCalendarCallbackRoute
   '/land': typeof AuthenticatedLandRoute
   '/litigation': typeof AuthenticatedLitigationRoute
   '/practice': typeof AuthenticatedPracticeRoute
@@ -158,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/statements': typeof AuthenticatedStatementsRoute
   '/users': typeof AuthenticatedUsersRoute
   '/website': typeof AuthenticatedWebsiteRoute
+  '/workspace': typeof AuthenticatedWorkspaceRoute
   '/clients/$clientId': typeof AuthenticatedClientsClientIdRoute
   '/matters/$matterId': typeof AuthenticatedMattersMatterIdRoute
 }
@@ -165,6 +187,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/auth-callback': typeof AuthCallbackRoute
+  '/lawyer-application': typeof LawyerApplicationRoute
   '/reset-password': typeof ResetPasswordRoute
   '/audit-logs': typeof AuthenticatedAuditLogsRoute
   '/billing': typeof AuthenticatedBillingRoute
@@ -172,6 +195,7 @@ export interface FileRoutesByTo {
   '/consultations': typeof AuthenticatedConsultationsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/documents': typeof AuthenticatedDocumentsRoute
+  '/google-calendar-callback': typeof AuthenticatedGoogleCalendarCallbackRoute
   '/land': typeof AuthenticatedLandRoute
   '/litigation': typeof AuthenticatedLitigationRoute
   '/practice': typeof AuthenticatedPracticeRoute
@@ -180,6 +204,7 @@ export interface FileRoutesByTo {
   '/statements': typeof AuthenticatedStatementsRoute
   '/users': typeof AuthenticatedUsersRoute
   '/website': typeof AuthenticatedWebsiteRoute
+  '/workspace': typeof AuthenticatedWorkspaceRoute
   '/clients/$clientId': typeof AuthenticatedClientsClientIdRoute
   '/matters/$matterId': typeof AuthenticatedMattersMatterIdRoute
 }
@@ -189,6 +214,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/auth-callback': typeof AuthCallbackRoute
+  '/lawyer-application': typeof LawyerApplicationRoute
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/audit-logs': typeof AuthenticatedAuditLogsRoute
   '/_authenticated/billing': typeof AuthenticatedBillingRoute
@@ -196,6 +222,7 @@ export interface FileRoutesById {
   '/_authenticated/consultations': typeof AuthenticatedConsultationsRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/documents': typeof AuthenticatedDocumentsRoute
+  '/_authenticated/google-calendar-callback': typeof AuthenticatedGoogleCalendarCallbackRoute
   '/_authenticated/land': typeof AuthenticatedLandRoute
   '/_authenticated/litigation': typeof AuthenticatedLitigationRoute
   '/_authenticated/practice': typeof AuthenticatedPracticeRoute
@@ -204,6 +231,7 @@ export interface FileRoutesById {
   '/_authenticated/statements': typeof AuthenticatedStatementsRoute
   '/_authenticated/users': typeof AuthenticatedUsersRoute
   '/_authenticated/website': typeof AuthenticatedWebsiteRoute
+  '/_authenticated/workspace': typeof AuthenticatedWorkspaceRoute
   '/_authenticated/clients/$clientId': typeof AuthenticatedClientsClientIdRoute
   '/_authenticated/matters/$matterId': typeof AuthenticatedMattersMatterIdRoute
 }
@@ -213,6 +241,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/auth-callback'
+    | '/lawyer-application'
     | '/reset-password'
     | '/audit-logs'
     | '/billing'
@@ -220,6 +249,7 @@ export interface FileRouteTypes {
     | '/consultations'
     | '/dashboard'
     | '/documents'
+    | '/google-calendar-callback'
     | '/land'
     | '/litigation'
     | '/practice'
@@ -228,6 +258,7 @@ export interface FileRouteTypes {
     | '/statements'
     | '/users'
     | '/website'
+    | '/workspace'
     | '/clients/$clientId'
     | '/matters/$matterId'
   fileRoutesByTo: FileRoutesByTo
@@ -235,6 +266,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/auth-callback'
+    | '/lawyer-application'
     | '/reset-password'
     | '/audit-logs'
     | '/billing'
@@ -242,6 +274,7 @@ export interface FileRouteTypes {
     | '/consultations'
     | '/dashboard'
     | '/documents'
+    | '/google-calendar-callback'
     | '/land'
     | '/litigation'
     | '/practice'
@@ -250,6 +283,7 @@ export interface FileRouteTypes {
     | '/statements'
     | '/users'
     | '/website'
+    | '/workspace'
     | '/clients/$clientId'
     | '/matters/$matterId'
   id:
@@ -258,6 +292,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/auth-callback'
+    | '/lawyer-application'
     | '/reset-password'
     | '/_authenticated/audit-logs'
     | '/_authenticated/billing'
@@ -265,6 +300,7 @@ export interface FileRouteTypes {
     | '/_authenticated/consultations'
     | '/_authenticated/dashboard'
     | '/_authenticated/documents'
+    | '/_authenticated/google-calendar-callback'
     | '/_authenticated/land'
     | '/_authenticated/litigation'
     | '/_authenticated/practice'
@@ -273,6 +309,7 @@ export interface FileRouteTypes {
     | '/_authenticated/statements'
     | '/_authenticated/users'
     | '/_authenticated/website'
+    | '/_authenticated/workspace'
     | '/_authenticated/clients/$clientId'
     | '/_authenticated/matters/$matterId'
   fileRoutesById: FileRoutesById
@@ -282,6 +319,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
+  LawyerApplicationRoute: typeof LawyerApplicationRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
 }
 
@@ -313,6 +351,13 @@ declare module '@tanstack/react-router' {
       path: '/auth-callback'
       fullPath: '/auth-callback'
       preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lawyer-application': {
+      id: '/lawyer-application'
+      path: '/lawyer-application'
+      fullPath: '/lawyer-application'
+      preLoaderRoute: typeof LawyerApplicationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -362,6 +407,13 @@ declare module '@tanstack/react-router' {
       path: '/documents'
       fullPath: '/documents'
       preLoaderRoute: typeof AuthenticatedDocumentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/google-calendar-callback': {
+      id: '/_authenticated/google-calendar-callback'
+      path: '/google-calendar-callback'
+      fullPath: '/google-calendar-callback'
+      preLoaderRoute: typeof AuthenticatedGoogleCalendarCallbackRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/land': {
@@ -420,6 +472,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWebsiteRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/workspace': {
+      id: '/_authenticated/workspace'
+      path: '/workspace'
+      fullPath: '/workspace'
+      preLoaderRoute: typeof AuthenticatedWorkspaceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/clients/$clientId': {
       id: '/_authenticated/clients/$clientId'
       path: '/$clientId'
@@ -455,6 +514,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedConsultationsRoute: typeof AuthenticatedConsultationsRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDocumentsRoute: typeof AuthenticatedDocumentsRoute
+  AuthenticatedGoogleCalendarCallbackRoute: typeof AuthenticatedGoogleCalendarCallbackRoute
   AuthenticatedLandRoute: typeof AuthenticatedLandRoute
   AuthenticatedLitigationRoute: typeof AuthenticatedLitigationRoute
   AuthenticatedPracticeRoute: typeof AuthenticatedPracticeRoute
@@ -463,6 +523,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedStatementsRoute: typeof AuthenticatedStatementsRoute
   AuthenticatedUsersRoute: typeof AuthenticatedUsersRoute
   AuthenticatedWebsiteRoute: typeof AuthenticatedWebsiteRoute
+  AuthenticatedWorkspaceRoute: typeof AuthenticatedWorkspaceRoute
   AuthenticatedMattersMatterIdRoute: typeof AuthenticatedMattersMatterIdRoute
 }
 
@@ -473,6 +534,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedConsultationsRoute: AuthenticatedConsultationsRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDocumentsRoute: AuthenticatedDocumentsRoute,
+  AuthenticatedGoogleCalendarCallbackRoute:
+    AuthenticatedGoogleCalendarCallbackRoute,
   AuthenticatedLandRoute: AuthenticatedLandRoute,
   AuthenticatedLitigationRoute: AuthenticatedLitigationRoute,
   AuthenticatedPracticeRoute: AuthenticatedPracticeRoute,
@@ -481,6 +544,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedStatementsRoute: AuthenticatedStatementsRoute,
   AuthenticatedUsersRoute: AuthenticatedUsersRoute,
   AuthenticatedWebsiteRoute: AuthenticatedWebsiteRoute,
+  AuthenticatedWorkspaceRoute: AuthenticatedWorkspaceRoute,
   AuthenticatedMattersMatterIdRoute: AuthenticatedMattersMatterIdRoute,
 }
 
@@ -492,6 +556,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   AuthCallbackRoute: AuthCallbackRoute,
+  LawyerApplicationRoute: LawyerApplicationRoute,
   ResetPasswordRoute: ResetPasswordRoute,
 }
 export const routeTree = rootRouteImport

@@ -24,6 +24,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -35,6 +36,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { Button } from "@/components/ui/button";
+import { AdminMfaGate } from "@/components/app/admin-mfa-gate";
+import type { WorkspaceCategoryFilter, WorkspaceTab } from "@/lib/workspace-navigation";
 
 const coreNav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -49,17 +52,169 @@ const coreNav = [
   { to: "/documents", label: "Documents", icon: FolderOpen },
 ] as const;
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Administrator",
+  advocate: "Lawyer",
+  secretary: "Secretary",
+};
+
+function formatWorkspaceRoles(roles: string[]): string {
+  if (roles.length === 0) return "No role";
+  return roles.map((role) => ROLE_LABELS[role] ?? role).join(", ");
+}
+
+const ADMIN_ONLY_MEDIATED_PATHS = new Set(["/users", "/audit-logs", "/website"]);
+const LAWYER_AND_ADMIN_MEDIATED_PATHS = new Set(["/consultations"]);
+
 const adminNav = [
+  { to: "/consultations", label: "Consultations", icon: CalendarCheck2 },
+  { to: "/users", label: "User Management", icon: ShieldCheck },
   { to: "/website", label: "Website CMS", icon: Globe },
   { to: "/audit-logs", label: "Audit Logs", icon: ScrollText },
-  { to: "/users", label: "User Management", icon: ShieldCheck },
 ] as const;
 
+interface MediatedNavItem {
+  label: string;
+  to?: "/consultations";
+  tab?: WorkspaceTab;
+  category?: WorkspaceCategoryFilter;
+  icon: typeof LayoutDashboard;
+}
+
+interface MediatedNavGroup {
+  groupLabel: string;
+  items: MediatedNavItem[];
+}
+
+function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavGroup[] {
+  if (isAdmin) {
+    return [
+      {
+        groupLabel: "Overview & Practice",
+        items: [
+          { label: "Dashboard", tab: "dashboard", icon: LayoutDashboard },
+          { label: "Clients", tab: "clients", icon: Users },
+          { label: "All Legal Files", tab: "files", icon: FolderOpen },
+          {
+            label: "Civil & Criminal Litigation",
+            tab: "files",
+            category: "litigation",
+            icon: Gavel,
+          },
+          { label: "Conveyancing", tab: "files", category: "conveyancing", icon: Landmark },
+          { label: "Other Practice Areas", tab: "files", category: "other", icon: Briefcase },
+        ],
+      },
+      {
+        groupLabel: "Operations & Finance",
+        items: [
+          { label: "Court Diary", tab: "diary", icon: CalendarCheck2 },
+          { label: "Finance & Statements", tab: "finance", icon: Receipt },
+          { label: "Pending Approvals", tab: "approvals", icon: BellRing },
+        ],
+      },
+    ];
+  }
+  if (isLawyer) {
+    return [
+      {
+        groupLabel: "My Practice",
+        items: [
+          { label: "Dashboard", tab: "dashboard", icon: LayoutDashboard },
+          { label: "My Clients", tab: "clients", icon: Users },
+          { label: "My Legal Files", tab: "files", icon: FolderOpen },
+          {
+            label: "Civil & Criminal Litigation",
+            tab: "files",
+            category: "litigation",
+            icon: Gavel,
+          },
+          { label: "Conveyancing", tab: "files", category: "conveyancing", icon: Landmark },
+          { label: "Other Practice Areas", tab: "files", category: "other", icon: Briefcase },
+        ],
+      },
+      {
+        groupLabel: "Court & Finance",
+        items: [
+          { label: "My Consultations", to: "/consultations", icon: CalendarCheck2 },
+          { label: "My Court Diary", tab: "diary", icon: CalendarCheck2 },
+          { label: "Finance & Statements", tab: "finance", icon: Receipt },
+          { label: "Secretary Invitations", tab: "approvals", icon: BellRing },
+        ],
+      },
+    ];
+  }
+  return [
+    {
+      groupLabel: "Operational Portal",
+      items: [
+        { label: "Dashboard", tab: "dashboard", icon: LayoutDashboard },
+        { label: "Assigned Files", tab: "files", icon: FolderOpen },
+        { label: "Court Diary", tab: "diary", icon: CalendarCheck2 },
+        { label: "Pending Invitations", tab: "approvals", icon: BellRing },
+      ],
+    },
+  ];
+}
+
+function isMediatedItemActive(
+  pathname: string,
+  currentTab: string,
+  currentCategory: string,
+  item: MediatedNavItem,
+): boolean {
+  if (item.to === "/consultations") return pathname.startsWith("/consultations");
+  if (pathname !== "/workspace" || currentTab !== item.tab) return false;
+  if (item.tab !== "files") return true;
+  if (!item.category) return currentCategory === "all";
+  if (item.category === "litigation") {
+    return (
+      currentCategory === "litigation" ||
+      currentCategory === "civil_litigation" ||
+      currentCategory === "criminal_litigation"
+    );
+  }
+  return currentCategory === item.category;
+}
+
 export function AppShell() {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { pathname, searchStr } = useRouterState({
+    select: (s) => ({
+      pathname: s.location.pathname,
+      searchStr: s.location.searchStr,
+    }),
+  });
+  const searchParams = new URLSearchParams(searchStr);
+  const currentWorkspaceTab = searchParams.get("tab") || "dashboard";
+  const currentWorkspaceCategory = searchParams.get("category") || "all";
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data: me } = useCurrentUser();
+  const { data: me, isLoading: isLoadingUser, error: userError } = useCurrentUser();
+  const mediatedWorkspace = import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true";
+  const isAdmin = Boolean(me?.isAdmin);
+  const isLawyer = !isAdmin && Boolean(me?.roles.includes("advocate"));
+  const mediatedGroups = getMediatedNavGroups(isAdmin, isLawyer);
+
+  if (isLoadingUser) {
+    return (
+      <div className="p-8 text-center text-sm text-muted-foreground">Loading secure workspace…</div>
+    );
+  }
+
+  if (userError || !me) {
+    return (
+      <div className="m-8 rounded-lg border bg-card p-8 text-center">
+        <h2 className="text-xl font-semibold">Secure workspace unavailable</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Protected identity could not be verified. No workspace data has been loaded.
+        </p>
+      </div>
+    );
+  }
+
+  if (me.workspaceState === "mfa_required") {
+    return <AdminMfaGate />;
+  }
 
   async function signOut() {
     await qc.cancelQueries();
@@ -83,23 +238,108 @@ export function AppShell() {
           </div>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {coreNav.map((item) => (
-                  <SidebarMenuItem key={item.to}>
-                    <SidebarMenuButton asChild isActive={pathname.startsWith(item.to)} tooltip={item.label}>
-                      <Link to={item.to}>
-                        <item.icon />
-                        <span>{item.label}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-                {me?.isAdmin &&
-                  adminNav.map((item) => (
+          {mediatedWorkspace ? (
+            <>
+              {mediatedGroups.map((group) => (
+                <SidebarGroup key={group.groupLabel}>
+                  <SidebarGroupLabel>{group.groupLabel}</SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {group.items.map((item) => (
+                        <SidebarMenuItem
+                          key={`${item.to ?? item.tab ?? item.label}-${item.category ?? "default"}`}
+                        >
+                          <SidebarMenuButton
+                            asChild
+                            isActive={isMediatedItemActive(
+                              pathname,
+                              currentWorkspaceTab,
+                              currentWorkspaceCategory,
+                              item,
+                            )}
+                            tooltip={item.label}
+                          >
+                            {item.to === "/consultations" ? (
+                              <Link to="/consultations">
+                                <item.icon />
+                                <span>{item.label}</span>
+                              </Link>
+                            ) : (
+                              <Link
+                                to="/workspace"
+                                search={
+                                  item.category
+                                    ? { tab: item.tab ?? "files", category: item.category }
+                                    : { tab: item.tab ?? "dashboard" }
+                                }
+                              >
+                                <item.icon />
+                                <span>{item.label}</span>
+                              </Link>
+                            )}
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              ))}
+
+              {me?.isAdmin && (
+                <SidebarGroup>
+                  <SidebarGroupLabel>Administration</SidebarGroupLabel>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      {adminNav.map((item) => (
+                        <SidebarMenuItem key={item.to}>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={pathname.startsWith(item.to)}
+                            tooltip={item.label}
+                          >
+                            <Link to={item.to}>
+                              <item.icon />
+                              <span>{item.label}</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </SidebarGroup>
+              )}
+
+              <SidebarGroup>
+                <SidebarGroupLabel>Account</SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={pathname.startsWith("/settings")}
+                        tooltip="Settings & Security"
+                      >
+                        <Link to="/settings">
+                          <Settings />
+                          <span>Settings &amp; Security</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            </>
+          ) : (
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {coreNav.map((item) => (
                     <SidebarMenuItem key={item.to}>
-                      <SidebarMenuButton asChild isActive={pathname.startsWith(item.to)} tooltip={item.label}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={pathname.startsWith(item.to)}
+                        tooltip={item.label}
+                      >
                         <Link to={item.to}>
                           <item.icon />
                           <span>{item.label}</span>
@@ -107,17 +347,39 @@ export function AppShell() {
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ))}
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={pathname.startsWith("/settings")} tooltip="Settings">
-                    <Link to="/settings">
-                      <Settings />
-                      <span>Settings</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+                  {me?.isAdmin &&
+                    adminNav
+                      .filter((item) => item.to !== "/consultations")
+                      .map((item) => (
+                        <SidebarMenuItem key={item.to}>
+                          <SidebarMenuButton
+                            asChild
+                            isActive={pathname.startsWith(item.to)}
+                            tooltip={item.label}
+                          >
+                            <Link to={item.to}>
+                              <item.icon />
+                              <span>{item.label}</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={pathname.startsWith("/settings")}
+                      tooltip="Settings"
+                    >
+                      <Link to="/settings">
+                        <Settings />
+                        <span>Settings</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
         </SidebarContent>
         <SidebarFooter>
           <SidebarMenu>
@@ -135,8 +397,12 @@ export function AppShell() {
           <SidebarTrigger />
           <div className="ml-auto flex items-center gap-3 text-sm">
             <div className="hidden text-right sm:block">
-              <p className="font-medium leading-tight">{me?.profile?.full_name || me?.user.email}</p>
-              <p className="text-xs capitalize text-muted-foreground">{me?.roles.join(", ") || "no role"}</p>
+              <p className="font-medium leading-tight">
+                {me?.profile?.full_name || me?.user.email}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {formatWorkspaceRoles(me?.roles ?? [])}
+              </p>
             </div>
             <Button variant="ghost" size="sm" onClick={signOut} className="sm:hidden">
               <LogOut className="h-4 w-4" />
@@ -144,20 +410,75 @@ export function AppShell() {
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">
-          {me && me.roles.length === 0 ? (
+          {me?.profile && (!me.profile.is_active || me.profile.account_status !== "active") ? (
             <div className="rounded-lg border bg-card p-8 text-center">
-              <h2 className="text-xl font-semibold">Account not yet authorised</h2>
-              <p className="mt-2 text-sm text-muted-foreground">Ask the firm administrator to assign you a role.</p>
+              <h2 className="text-xl font-semibold">Account access is not active</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {me.profile.account_status === "pending"
+                  ? "Your account is awaiting firm approval."
+                  : me.profile.account_status === "rejected"
+                    ? "Your application was not approved. Contact the firm or submit a new application."
+                    : "Contact the firm administrator."}
+              </p>
+              {(me.profile.account_status === "pending" ||
+                me.profile.account_status === "rejected") && (
+                <p className="mt-3 text-sm">
+                  <Link
+                    to="/lawyer-application"
+                    className="font-medium text-primary hover:underline"
+                  >
+                    Continue or submit a lawyer application
+                  </Link>
+                </p>
+              )}
               <Button variant="outline" className="mt-4" onClick={signOut}>
                 Sign out
               </Button>
             </div>
-          ) : me?.profile && !me.profile.is_active ? (
+          ) : me && me.roles.length === 0 ? (
             <div className="rounded-lg border bg-card p-8 text-center">
-              <h2 className="text-xl font-semibold">Account deactivated</h2>
-              <p className="mt-2 text-sm text-muted-foreground">Contact the firm administrator.</p>
+              <h2 className="text-xl font-semibold">No firm role is assigned</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                This account cannot access protected firm data. Submit a lawyer application or
+                contact the firm administrator.
+              </p>
+              <Link
+                to="/lawyer-application"
+                className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
+              >
+                Submit a lawyer application
+              </Link>
+              <Button variant="outline" className="mt-4 block mx-auto" onClick={signOut}>
+                Sign out
+              </Button>
+            </div>
+          ) : me && !mediatedWorkspace && !me.isAdmin && !me.roles.includes("advocate") ? (
+            <div className="rounded-lg border bg-card p-8 text-center">
+              <h2 className="text-xl font-semibold">Secretary workspace is not available yet</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                This account has no matter or document access by default. File-specific secretary
+                access will be enabled only through explicit assignments.
+              </p>
               <Button variant="outline" className="mt-4" onClick={signOut}>
                 Sign out
+              </Button>
+            </div>
+          ) : mediatedWorkspace &&
+            ((!me.isAdmin && ADMIN_ONLY_MEDIATED_PATHS.has(pathname)) ||
+              (!me.isAdmin &&
+                !me.roles.includes("advocate") &&
+                LAWYER_AND_ADMIN_MEDIATED_PATHS.has(pathname))) ? (
+            <div className="rounded-lg border bg-card p-8 text-center">
+              <h2 className="text-xl font-semibold">Restricted operational scope</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                This section is outside your authorised firm role permissions.
+              </p>
+              <Button
+                variant="outline"
+                className="mt-4"
+                onClick={() => navigate({ to: "/workspace", search: { tab: "dashboard" } })}
+              >
+                Return to Workspace
               </Button>
             </div>
           ) : (

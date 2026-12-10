@@ -83,7 +83,7 @@ export function MattersPage({ kind, filter, embedded = false }: { kind: MatterTy
                 target_completion_date: f.target_completion_date || null,
               };
 
-      const isScopedAdvocate = Boolean(me && !me.isAdmin && me.roles.includes("advocate") && !me.roles.includes("staff"));
+      const isScopedAdvocate = Boolean(me && !me.isAdmin && me.roles.includes("advocate"));
       const { error: rpcErr } = await supabase.rpc("create_matter_with_details", {
         _client_id: f.client_id ?? "",
         _matter_type: kind,

@@ -44,7 +44,7 @@ type Stats = {
 
 function Dashboard() {
   const { data: me } = useCurrentUser();
-  const isScopedAdvocate = Boolean(me && !me.isAdmin && me.roles.includes("advocate") && !me.roles.includes("staff"));
+  const isScopedAdvocate = Boolean(me && !me.isAdmin && me.roles.includes("advocate"));
   const q = useQuery({
     queryKey: ["dashboard-stats"],
     queryFn: async () => {

@@ -23,14 +23,21 @@ export const companyEmailSchema = z
     message: `Only @${COMPANY_EMAIL_DOMAIN} firm email addresses are permitted.`,
   });
 
+export const emailAddressSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Enter a valid email address")
+  .max(255);
+
 export const otpRequestSchema = z.object({
-  email: companyEmailSchema,
+  email: emailAddressSchema,
 });
 
 export const otpVerifySchema = z.object({
-  email: companyEmailSchema,
+  email: emailAddressSchema,
   code: z
     .string()
     .trim()
-    .regex(/^\d{6,8}$/, "Enter the verification code sent to your company email."),
+    .regex(/^\d{6,8}$/, "Enter the verification code sent to your email address."),
 });

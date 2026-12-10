@@ -30,6 +30,7 @@ const PAGE_SIZE = 50;
 function DocumentsPage() {
   const qc = useQueryClient();
   const { data: me } = useCurrentUser();
+  const canAccessPrivateStorage = me?.isAdmin === true && me.assuranceLevel === "aal2";
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -40,6 +41,7 @@ function DocumentsPage() {
 
   const q = useQuery({
     queryKey: ["documents", page],
+    enabled: canAccessPrivateStorage,
     queryFn: async () => {
       const { data, error, count } = await supabase
         .from("documents")
@@ -51,10 +53,14 @@ function DocumentsPage() {
     },
   });
 
-  const clients = useQuery({ queryKey: ["clients"], queryFn: fetchClients });
+  const clients = useQuery({
+    queryKey: ["clients"],
+    enabled: canAccessPrivateStorage,
+    queryFn: fetchClients,
+  });
   const clientMatters = useQuery({
     queryKey: ["client-matters", clientId],
-    enabled: !!clientId,
+    enabled: Boolean(canAccessPrivateStorage && clientId),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("matters")
@@ -68,11 +74,19 @@ function DocumentsPage() {
 
   const upload = useMutation({
     mutationFn: async () => {
+      if (!canAccessPrivateStorage)
+        throw new Error(
+          "Private file uploads are temporarily restricted to administrators with verified MFA.",
+        );
       if (!file) throw new Error("Choose a file");
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       const safe = file.name.replace(/[^\w.-]+/g, "_").slice(-120);
       const path = `${clientId || "general"}/${crypto.randomUUID()}-${safe}`;
-      const up = await supabase.storage.from("documents").upload(path, file, { contentType: file.type });
+      const up = await supabase.storage
+        .from("documents")
+        .upload(path, file, { contentType: file.type });
       if (up.error) throw up.error;
       const { error } = await supabase.from("documents").insert({
         name: file.name,
@@ -86,7 +100,10 @@ function DocumentsPage() {
       });
       if (error) {
         // Attempt cleanup if metadata insert fails (works for admins)
-        await supabase.storage.from("documents").remove([path]).catch(() => {});
+        await supabase.storage
+          .from("documents")
+          .remove([path])
+          .catch(() => {});
         throw error;
       }
     },
@@ -103,9 +120,16 @@ function DocumentsPage() {
 
   const removeDoc = useMutation({
     mutationFn: async ({ id, path }: { id: string; path: string }) => {
+      if (!canAccessPrivateStorage)
+        throw new Error(
+          "Private file changes are temporarily restricted to administrators with verified MFA.",
+        );
       const { error } = await supabase.from("documents").delete().eq("id", id);
       if (error) throw error;
-      await supabase.storage.from("documents").remove([path]).catch(() => {});
+      await supabase.storage
+        .from("documents")
+        .remove([path])
+        .catch(() => {});
     },
     onSuccess: () => {
       toast.success("Document deleted");
@@ -115,6 +139,10 @@ function DocumentsPage() {
   });
 
   async function download(path: string) {
+    if (!canAccessPrivateStorage)
+      return toast.error(
+        "Private file access is temporarily restricted to administrators with verified MFA.",
+      );
     const { data, error } = await supabase.storage.from("documents").createSignedUrl(path, 60);
     if (error) return toast.error(error.message);
     window.open(data.signedUrl, "_blank", "noopener");
@@ -129,72 +157,93 @@ function DocumentsPage() {
         title="Documents"
         description="Private client & matter files opened via 60-second signed links."
         actions={
-          <FormDialog
-            open={open}
-            onOpenChange={setOpen}
-            title="Upload document"
-            busy={upload.isPending}
-            submitLabel="Upload"
-            onSubmit={() => {
-              setErr(null);
-              if (!file) return setErr("Choose a file.");
-              if (file.size > MAX) return setErr("Files must be 25 MB or smaller.");
-              upload.mutate();
-            }}
-            trigger={
-              <Button>
-                <Upload className="h-4 w-4" /> Upload
-              </Button>
-            }
-          >
-            <Field label="File *">
-              <Input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            </Field>
-            <Field label="Client">
-              <select
-                className={selectClass}
-                value={clientId}
-                onChange={(e) => {
-                  setClientId(e.target.value);
-                  setMatterId("");
-                }}
-              >
-                <option value="">Not linked</option>
-                {clients.data?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name}
+          canAccessPrivateStorage ? (
+            <FormDialog
+              open={open}
+              onOpenChange={setOpen}
+              title="Upload document"
+              busy={upload.isPending}
+              submitLabel="Upload"
+              onSubmit={() => {
+                setErr(null);
+                if (!file) return setErr("Choose a file.");
+                if (file.size > MAX) return setErr("Files must be 25 MB or smaller.");
+                upload.mutate();
+              }}
+              trigger={
+                <Button>
+                  <Upload className="h-4 w-4" /> Upload
+                </Button>
+              }
+            >
+              <Field label="File *">
+                <Input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              </Field>
+              <Field label="Client">
+                <select
+                  className={selectClass}
+                  value={clientId}
+                  onChange={(e) => {
+                    setClientId(e.target.value);
+                    setMatterId("");
+                  }}
+                >
+                  <option value="">Not linked</option>
+                  {clients.data?.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.full_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Matter (optional)">
+                <select
+                  className={selectClass}
+                  value={matterId}
+                  disabled={!clientId}
+                  onChange={(e) => setMatterId(e.target.value)}
+                >
+                  <option value="">
+                    {clientId ? "Not linked to a specific matter" : "Select a client first"}
                   </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Matter (optional)">
-              <select
-                className={selectClass}
-                value={matterId}
-                disabled={!clientId}
-                onChange={(e) => setMatterId(e.target.value)}
-              >
-                <option value="">{clientId ? "Not linked to a specific matter" : "Select a client first"}</option>
-                {clientMatters.data?.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.matter_number} — {m.title}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Category">
-              <select className={selectClass} value={category} onChange={(e) => setCategory(e.target.value)}>
-                {["general", "agreement", "title", "pleading", "correspondence", "identification", "receipt"].map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </Field>
-            {err && <p className="text-sm text-destructive">{err}</p>}
-          </FormDialog>
+                  {clientMatters.data?.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.matter_number} — {m.title}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Category">
+                <select
+                  className={selectClass}
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  {[
+                    "general",
+                    "agreement",
+                    "title",
+                    "pleading",
+                    "correspondence",
+                    "identification",
+                    "receipt",
+                  ].map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </Field>
+              {err && <p className="text-sm text-destructive">{err}</p>}
+            </FormDialog>
+          ) : undefined
         }
       />
 
-      {q.isLoading ? (
+      {!canAccessPrivateStorage ? (
+        <div className="rounded-lg border bg-card p-5 text-sm text-muted-foreground">
+          Private file access is temporarily disabled for non-administrator accounts while
+          authorized server-side file streaming is prepared.
+        </div>
+      ) : q.isLoading ? (
         <LoadingState />
       ) : q.error ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
@@ -203,11 +252,23 @@ function DocumentsPage() {
           <DataTable
             rows={rows}
             getId={(r) => r.id}
-            searchText={(r) => [r.name, r.category, r.clients?.full_name, r.matters?.matter_number, r.matters?.title].join(" ")}
+            searchText={(r) =>
+              [
+                r.name,
+                r.category,
+                r.clients?.full_name,
+                r.matters?.matter_number,
+                r.matters?.title,
+              ].join(" ")
+            }
             emptyTitle="No documents"
             emptyDescription="Upload agreements, titles, pleadings, and compliance records."
             columns={[
-              { key: "n", header: "Name", cell: (r) => <span className="font-medium">{r.name}</span> },
+              {
+                key: "n",
+                header: "Name",
+                cell: (r) => <span className="font-medium">{r.name}</span>,
+              },
               { key: "c", header: "Client", cell: (r) => r.clients?.full_name ?? "—" },
               {
                 key: "m",
@@ -215,14 +276,24 @@ function DocumentsPage() {
                 hideOnMobile: true,
                 cell: (r) => (r.matters ? `${r.matters.matter_number} — ${r.matters.title}` : "—"),
               },
-              { key: "cat", header: "Category", cell: (r) => <span className="capitalize">{r.category}</span>, hideOnMobile: true },
+              {
+                key: "cat",
+                header: "Category",
+                cell: (r) => <span className="capitalize">{r.category}</span>,
+                hideOnMobile: true,
+              },
               {
                 key: "s",
                 header: "Size",
                 cell: (r) => (r.size_bytes ? `${(r.size_bytes / 1024 / 1024).toFixed(2)} MB` : "—"),
                 hideOnMobile: true,
               },
-              { key: "d", header: "Uploaded", cell: (r) => formatDate(r.created_at), hideOnMobile: true },
+              {
+                key: "d",
+                header: "Uploaded",
+                cell: (r) => formatDate(r.created_at),
+                hideOnMobile: true,
+              },
               {
                 key: "a",
                 header: "",
@@ -231,7 +302,7 @@ function DocumentsPage() {
                     <Button size="sm" variant="outline" onClick={() => download(r.storage_path)}>
                       <Download className="h-3.5 w-3.5" /> Open
                     </Button>
-                    {me?.isAdmin && (
+                    {canAccessPrivateStorage && (
                       <ConfirmDialog
                         title={`Delete "${r.name}"?`}
                         description="This removes the file from private storage and deletes its metadata record."
@@ -255,10 +326,20 @@ function DocumentsPage() {
                 Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}
               </span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page === 0}
+                  onClick={() => setPage((p) => p - 1)}
+                >
                   Previous
                 </Button>
-                <Button size="sm" variant="outline" disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={(page + 1) * PAGE_SIZE >= total}
+                  onClick={() => setPage((p) => p + 1)}
+                >
                   Next
                 </Button>
               </div>

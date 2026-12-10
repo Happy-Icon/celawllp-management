@@ -2,10 +2,8 @@ import { createMiddleware } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
-
-function isOpaqueSupabaseKey(value: string): boolean {
-  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
-}
+import { assertSupabasePublishableKey } from "@/lib/supabase-key";
+import { assertManagementWorkspaceSupabaseUrl } from "@/lib/management-db-config.mjs";
 
 function createSupabaseFetch(supabaseKey: string): typeof fetch {
   return (input, init) => {
@@ -17,7 +15,10 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     }
 
-    if (isOpaqueSupabaseKey(supabaseKey) && headers.get("Authorization") === `Bearer ${supabaseKey}`) {
+    if (
+      supabaseKey.startsWith("sb_publishable_") &&
+      headers.get("Authorization") === `Bearer ${supabaseKey}`
+    ) {
       headers.delete("Authorization");
     }
 
@@ -26,7 +27,7 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
-export const requireSupabaseAuth = createMiddleware({ type: "function" }).server(async ({ next }) => {
+async function authenticateUser(requireManagementWorkspace = false) {
   const SUPABASE_URL = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
   const SUPABASE_PUBLISHABLE_KEY =
     process.env["SUPABASE_PUBLISHABLE_KEY"] ||
@@ -38,7 +39,21 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
       ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
       ...(!SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
     ];
-    throw new Error(`Missing Supabase environment variable(s): ${missing.join(", ")}. See .env.example.`);
+    throw new Error(
+      `Missing Supabase environment variable(s): ${missing.join(", ")}. See .env.example.`,
+    );
+  }
+  assertSupabasePublishableKey(SUPABASE_PUBLISHABLE_KEY);
+  if (requireManagementWorkspace) {
+    const serverSupabaseUrl = process.env["SUPABASE_URL"];
+    if (!serverSupabaseUrl) {
+      throw new Error("SUPABASE_URL must be configured server-side for the management workspace.");
+    }
+    assertManagementWorkspaceSupabaseUrl(serverSupabaseUrl, {
+      localRehearsal: process.env["MANAGEMENT_LOCAL_REHEARSAL"] === "true",
+      productionCutover: process.env["MANAGEMENT_PRODUCTION_CUTOVER"] === "true",
+      nodeEnv: process.env["NODE_ENV"],
+    });
   }
 
   const request = getRequest();
@@ -73,11 +88,32 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
     throw new Error("Unauthorized: Invalid or expired session");
   }
 
-  return next({
-    context: {
-      supabase,
-      userId: data.claims.sub,
-      claims: data.claims,
-    },
-  });
-});
+  return {
+    supabase,
+    userId: data.claims.sub,
+    claims: data.claims,
+  };
+}
+
+export const requireAuthenticatedUser = createMiddleware({ type: "function" }).server(
+  async ({ next }) => {
+    return next({ context: await authenticateUser() });
+  },
+);
+
+export const requireManagementStagingAuth = createMiddleware({ type: "function" }).server(
+  async ({ next }) => {
+    return next({ context: await authenticateUser(true) });
+  },
+);
+
+export const requireSupabaseAuth = createMiddleware({ type: "function" }).server(
+  async ({ next }) => {
+    const context = await authenticateUser();
+    const { data: isMember, error } = await context.supabase.rpc("is_firm_member", {
+      _user_id: context.userId,
+    });
+    if (error || !isMember) throw new Error("Forbidden: Active firm access is required.");
+    return next({ context });
+  },
+);

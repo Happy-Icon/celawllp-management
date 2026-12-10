@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CalendarPlus } from "lucide-react";
@@ -8,11 +9,13 @@ import { MattersPage } from "@/components/app/matters-page";
 import { DataTable } from "@/components/app/data-table";
 import { StatusBadge } from "@/components/app/status-badge";
 import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
+import { CalendarConflictBanner } from "@/components/app/calendar-conflict-banner";
 import { LoadingState, ErrorState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { filterSearch, errMsg, fetchProfiles } from "@/lib/queries";
 import { formatDateTime, toNairobiIso } from "@/lib/format";
+import { syncCalendarEntity } from "@/lib/google-calendar.functions";
 
 export const Route = createFileRoute("/_authenticated/litigation")({
   validateSearch: filterSearch,
@@ -43,6 +46,7 @@ function LitigationPage() {
 
 function Attendances({ upcomingOnly }: { upcomingOnly?: boolean }) {
   const qc = useQueryClient();
+  const syncCal = useServerFn(syncCalendarEntity);
   const q = useQuery({
     queryKey: ["court-attendances"],
     queryFn: async () => {
@@ -83,22 +87,32 @@ function Attendances({ upcomingOnly }: { upcomingOnly?: boolean }) {
   const create = useMutation({
     mutationFn: async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      const { error } = await supabase.from("court_attendances").insert({
-        matter_id: f.matter_id,
-        scheduled_at: toNairobiIso(f.scheduled_at),
-        court: f.court.trim() || null,
-        venue: f.venue.trim() || null,
-        purpose: f.purpose,
-        attending_advocate: f.attending_advocate || null,
-        reminder_lead_hours: Math.min(336, Math.max(1, Number(f.reminder_lead_hours) || 24)),
-        created_by: user?.id,
-      });
+      const { data: inserted, error } = await supabase
+        .from("court_attendances")
+        .insert({
+          matter_id: f.matter_id,
+          scheduled_at: toNairobiIso(f.scheduled_at),
+          court: f.court.trim() || null,
+          venue: f.venue.trim() || null,
+          purpose: f.purpose,
+          attending_advocate: f.attending_advocate || null,
+          reminder_lead_hours: Math.min(336, Math.max(1, Number(f.reminder_lead_hours) || 24)),
+          created_by: user?.id,
+        })
+        .select("id")
+        .single();
       if (error) throw error;
+      if (inserted?.id) {
+        await syncCal({
+          data: { entityType: "court_attendance", entityId: inserted.id, appOrigin: window.location.origin },
+        }).catch(() => {});
+      }
     },
     onSuccess: () => {
       toast.success("Court attendance scheduled");
       qc.invalidateQueries({ queryKey: ["court-attendances"] });
       qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+      qc.invalidateQueries({ queryKey: ["google-calendar-status"] });
       setOpen(false);
       setF({ matter_id: "", scheduled_at: "", court: "", venue: "", purpose: "mention", attending_advocate: "", reminder_lead_hours: "24" });
     },
@@ -109,10 +123,14 @@ function Attendances({ upcomingOnly }: { upcomingOnly?: boolean }) {
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
       const { error } = await supabase.from("court_attendances").update({ status }).eq("id", id);
       if (error) throw error;
+      await syncCal({
+        data: { entityType: "court_attendance", entityId: id, appOrigin: window.location.origin },
+      }).catch(() => {});
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["court-attendances"] });
       qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+      qc.invalidateQueries({ queryKey: ["google-calendar-status"] });
       toast.success("Attendance updated");
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -198,6 +216,19 @@ function Attendances({ upcomingOnly }: { upcomingOnly?: boolean }) {
               </select>
             </Field>
           </div>
+          {f.attending_advocate && f.scheduled_at && (
+            <CalendarConflictBanner
+              advocateId={f.attending_advocate}
+              startIso={(() => {
+                try {
+                  return toNairobiIso(f.scheduled_at);
+                } catch {
+                  return null;
+                }
+              })()}
+              durationMinutes={f.purpose === "hearing" ? 120 : 60}
+            />
+          )}
           {err && <p className="text-sm text-destructive">{err}</p>}
         </FormDialog>
       </div>

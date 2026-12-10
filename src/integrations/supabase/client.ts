@@ -1,9 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
-
-function isOpaqueSupabaseKey(value: string): boolean {
-  return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
-}
+import { assertSupabasePublishableKey } from "@/lib/supabase-key";
 
 function createSupabaseFetch(supabaseKey: string): typeof fetch {
   return (input, init) => {
@@ -15,7 +12,10 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     }
 
-    if (isOpaqueSupabaseKey(supabaseKey) && headers.get("Authorization") === `Bearer ${supabaseKey}`) {
+    if (
+      supabaseKey.startsWith("sb_publishable_") &&
+      headers.get("Authorization") === `Bearer ${supabaseKey}`
+    ) {
       headers.delete("Authorization");
     }
 
@@ -37,8 +37,12 @@ function createSupabaseClient() {
       ...(!SUPABASE_URL ? ["VITE_SUPABASE_URL"] : []),
       ...(!SUPABASE_PUBLISHABLE_KEY ? ["VITE_SUPABASE_PUBLISHABLE_KEY"] : []),
     ];
-    throw new Error(`Missing Supabase environment variable(s): ${missing.join(", ")}. See .env.example.`);
+    throw new Error(
+      `Missing Supabase environment variable(s): ${missing.join(", ")}. See .env.example.`,
+    );
   }
+
+  assertSupabasePublishableKey(SUPABASE_PUBLISHABLE_KEY);
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {

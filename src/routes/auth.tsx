@@ -1,4 +1,4 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { toast } from "sonner";
@@ -8,7 +8,7 @@ import { AuthLayout } from "@/components/app/auth-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { COMPANY_EMAIL_DOMAIN, otpRequestSchema, otpVerifySchema } from "@/lib/auth-rules";
+import { otpRequestSchema, otpVerifySchema } from "@/lib/auth-rules";
 
 const TURNSTILE_SITE_KEY = import.meta.env["VITE_TURNSTILE_SITE_KEY"]?.trim() || "";
 const REQUIRE_TURNSTILE = Boolean(TURNSTILE_SITE_KEY) || import.meta.env.PROD;
@@ -18,7 +18,10 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Staff Sign In — C & E Law LLP" },
-      { name: "description", content: "Passwordless email-code sign in for C & E Law LLP Advocates." },
+      {
+        name: "description",
+        content: "Passwordless email-code sign in for C & E Law LLP Advocates.",
+      },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
@@ -48,7 +51,8 @@ function AuthPage() {
     e.preventDefault();
     setError(null);
     const parsed = otpRequestSchema.safeParse({ email });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Enter a valid company email.");
+    if (!parsed.success)
+      return setError(parsed.error.issues[0]?.message ?? "Enter a valid email address.");
     if (REQUIRE_TURNSTILE && !TURNSTILE_SITE_KEY) {
       return setError("Security verification is misconfigured. Contact the firm administrator.");
     }
@@ -70,7 +74,7 @@ function AuthPage() {
 
     if (otpErr) {
       const msg = /signups not allowed/i.test(otpErr.message)
-        ? `This @${COMPANY_EMAIL_DOMAIN} account has not been invited yet. Ask an administrator to invite you.`
+        ? "This email is not active in the firm portal. Apply to join or contact an administrator."
         : otpErr.message;
       return setError(msg);
     }
@@ -85,7 +89,8 @@ function AuthPage() {
     e.preventDefault();
     setError(null);
     const parsed = otpVerifySchema.safeParse({ email, code });
-    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Enter a valid 6-digit code.");
+    if (!parsed.success)
+      return setError(parsed.error.issues[0]?.message ?? "Enter a valid 6-digit code.");
 
     setBusy(true);
     const { error: verifyErr } = await supabase.auth.verifyOtp({
@@ -108,19 +113,19 @@ function AuthPage() {
       title={step === "email" ? "Staff Sign In" : "Enter verification code"}
       subtitle={
         step === "email"
-          ? `Passwordless access — enter your @${COMPANY_EMAIL_DOMAIN} email to receive a one-time code.`
+          ? "Passwordless access — enter your firm account email to receive a one-time code."
           : `We sent a one-time verification code to ${email}. Enter all digits from the latest email.`
       }
     >
       {step === "email" ? (
         <form onSubmit={requestCode} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="email">Company email</Label>
+            <Label htmlFor="email">Email address</Label>
             <Input
               id="email"
               type="email"
               autoComplete="email"
-              placeholder={`name@${COMPANY_EMAIL_DOMAIN}`}
+              placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -161,6 +166,13 @@ function AuthPage() {
           >
             {busy ? "Sending code…" : "Send sign-in code"}
           </Button>
+          <p className="text-center text-sm text-muted-foreground">
+            Applying to join the firm?{" "}
+            <Link to="/lawyer-application" className="font-medium text-primary hover:underline">
+              Submit a lawyer application
+            </Link>
+            .
+          </p>
         </form>
       ) : (
         <form onSubmit={verifyCode} className="space-y-4">

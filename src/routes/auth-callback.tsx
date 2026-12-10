@@ -45,7 +45,10 @@ function AuthCallbackPage() {
           const access_token = hashParams.get("access_token");
           const refresh_token = hashParams.get("refresh_token");
           if (access_token && refresh_token) {
-            const { error: setErr } = await supabase.auth.setSession({ access_token, refresh_token });
+            const { error: setErr } = await supabase.auth.setSession({
+              access_token,
+              refresh_token,
+            });
             if (setErr) throw setErr;
           }
         }
@@ -82,7 +85,7 @@ function AuthCallbackPage() {
       title={error ? "Invitation Link Expired" : "Opening Your Dashboard"}
       subtitle={
         error
-          ? "No problem — your account is still ready. Sign in anytime using your @celawllp.com email code."
+          ? "No problem — your account is still ready. Sign in using the email address associated with your firm account."
           : "Verifying your C & E Law LLP invitation…"
       }
     >

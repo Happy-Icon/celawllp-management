@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "Method not allowed" }), { status: 405 });
   }
 
-  const expected = Deno.env.get("INTERNAL_CRON_SECRET") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const expected = Deno.env.get("INTERNAL_CRON_SECRET") || "";
   const provided =
     req.headers.get("x-cron-secret") ||
     (req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "");
@@ -121,10 +121,13 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
   }
 
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    return new Response(JSON.stringify({ error: "Reminder service is not configured" }), { status: 503 });
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   const now = new Date();
   const summary = { consultations: 0, courtAttendances: 0, diaryReminders: 0, errors: 0 };

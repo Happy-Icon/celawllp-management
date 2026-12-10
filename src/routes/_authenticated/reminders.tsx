@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Check, Plus, Trash2 } from "lucide-react";
@@ -15,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { fetchClients, fetchProfiles, filterSearch, errMsg } from "@/lib/queries";
 import { formatDateTime, toNairobiIso } from "@/lib/format";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { syncCalendarEntity } from "@/lib/google-calendar.functions";
 
 export const Route = createFileRoute("/_authenticated/reminders")({
   validateSearch: filterSearch,
@@ -31,6 +33,7 @@ function RemindersPage() {
   const { filter } = Route.useSearch();
   const qc = useQueryClient();
   const { data: me } = useCurrentUser();
+  const syncCal = useServerFn(syncCalendarEntity);
 
   const q = useQuery({
     queryKey: ["reminders"],
@@ -75,6 +78,7 @@ function RemindersPage() {
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["reminders"] });
     qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
+    qc.invalidateQueries({ queryKey: ["google-calendar-status"] });
   };
 
   const create = useMutation({
@@ -100,6 +104,9 @@ function RemindersPage() {
         .from("reminder_history")
         .insert({ reminder_id: data.id, action: "created", performed_by: user?.id });
       if (histErr) throw histErr;
+      await syncCal({
+        data: { entityType: "reminder", entityId: data.id, appOrigin: window.location.origin },
+      }).catch(() => {});
     },
     onSuccess: () => {
       toast.success("Reminder set");
@@ -113,9 +120,17 @@ function RemindersPage() {
   // Uses complete_reminder RPC so recurring reminders automatically spawn the next occurrence!
   const complete = useMutation({
     mutationFn: async (id: string) => {
-      const { data, error } = await supabase.rpc("complete_reminder", { _reminder_id: id, _note: null });
+      const { data: nextId, error } = await supabase.rpc("complete_reminder", { _reminder_id: id, _note: null });
       if (error) throw error;
-      return data;
+      await syncCal({
+        data: { entityType: "reminder", entityId: id, appOrigin: window.location.origin },
+      }).catch(() => {});
+      if (nextId) {
+        await syncCal({
+          data: { entityType: "reminder", entityId: nextId, appOrigin: window.location.origin },
+        }).catch(() => {});
+      }
+      return nextId;
     },
     onSuccess: (nextId) => {
       toast.success(nextId ? "Marked done — next recurring reminder scheduled" : "Marked as done");
@@ -128,6 +143,9 @@ function RemindersPage() {
     mutationFn: async (id: string) => {
       const { error } = await supabase.from("reminder_schedules").delete().eq("id", id);
       if (error) throw error;
+      await syncCal({
+        data: { entityType: "reminder", entityId: id, appOrigin: window.location.origin },
+      }).catch(() => {});
     },
     onSuccess: () => {
       toast.success("Reminder deleted");

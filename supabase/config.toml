@@ -29,7 +29,7 @@ additional_redirect_urls = [
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10
-# Passwordless email-code auth — strictly gated to @celawllp.com via Before User Created hook
+# Passwordless email-code auth; new accounts remain pending until an administrator assigns an approved role.
 enable_signup = true
 
 [auth.email]
@@ -38,6 +38,13 @@ double_confirm_changes = true
 enable_confirmations = true
 otp_length = 6
 otp_expiry = 600
+
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
 
 [auth.email.template.magic_link]
 subject = "Your C & E Staff Portal sign-in code"

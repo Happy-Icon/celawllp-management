@@ -28,7 +28,10 @@ export const Route = createFileRoute("/_authenticated/billing")({
   head: () => ({
     meta: [
       { title: "Billing & Payments — C & E Law LLP" },
-      { name: "description", content: "Client charges, VAT fee notes, M-Pesa evidence, receipts and balances." },
+      {
+        name: "description",
+        content: "Client charges, VAT fee notes, M-Pesa evidence, receipts and balances.",
+      },
     ],
   }),
   component: BillingPage,
@@ -43,6 +46,10 @@ function BillingPage() {
   const [paymentPage, setPaymentPage] = useState(0);
   const [receipt, setReceipt] = useState<PrintableReceiptData | null>(null);
   const [feeNote, setFeeNote] = useState<PrintableFeeNoteData | null>(null);
+  const me = useCurrentUser();
+  const canVerify = !!me.data?.roles.some((r) => r === "admin" || r === "advocate");
+  const isAdmin = !!me.data?.isAdmin;
+  const canAccessPrivateStorage = isAdmin && me.data?.assuranceLevel === "aal2";
 
   const charges = useQuery({
     queryKey: ["charges", filter ?? "all", chargePage],
@@ -63,31 +70,52 @@ function BillingPage() {
   });
 
   const payments = useQuery({
-    queryKey: ["payments", paymentPage],
+    queryKey: ["payments", paymentPage, canAccessPrivateStorage],
     queryFn: async () => {
+      if (canAccessPrivateStorage) {
+        const { data, error, count } = await supabase
+          .from("payments")
+          .select("*, clients(full_name), matters(matter_number, title)", { count: "exact" })
+          .order("paid_on", { ascending: false })
+          .range(paymentPage * PAGE_SIZE, paymentPage * PAGE_SIZE + PAGE_SIZE - 1);
+        if (error) throw error;
+        return { rows: data ?? [], total: count ?? 0 };
+      }
+
       const { data, error, count } = await supabase
         .from("payments")
-        .select("*, clients(full_name), matters(matter_number, title)", { count: "exact" })
+        .select(
+          "id, amount, client_id, created_at, evidence_mime, matter_id, method, notes, paid_on, receipt_number, recorded_by, reference, request_id, updated_at, verification_note, verification_status, verified_at, verified_by, clients(full_name), matters(matter_number, title)",
+          { count: "exact" },
+        )
         .order("paid_on", { ascending: false })
         .range(paymentPage * PAGE_SIZE, paymentPage * PAGE_SIZE + PAGE_SIZE - 1);
       if (error) throw error;
-      return { rows: data ?? [], total: count ?? 0 };
+      return {
+        rows: (data ?? []).map((row) => ({
+          ...row,
+          evidence_mime: null,
+          evidence_path: null,
+        })),
+        total: count ?? 0,
+      };
     },
   });
 
   const clients = useQuery({ queryKey: ["clients"], queryFn: fetchClients });
-  const clientName = (id: string | null) => clients.data?.find((c) => c.id === id)?.full_name ?? "—";
+  const clientName = (id: string | null) =>
+    clients.data?.find((c) => c.id === id)?.full_name ?? "—";
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["charges"] });
     qc.invalidateQueries({ queryKey: ["payments"] });
     qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
   };
 
-  const me = useCurrentUser();
-  const canVerify = !!me.data?.roles.some((r) => r === "admin" || r === "advocate");
-  const isAdmin = !!me.data?.isAdmin;
-
   const openEvidence = async (path: string) => {
+    if (!canAccessPrivateStorage)
+      return toast.error(
+        "Private payment evidence is temporarily restricted to administrators with verified MFA.",
+      );
     const { data, error } = await supabase.storage.from("documents").createSignedUrl(path, 120);
     if (error || !data) return toast.error(errMsg(error));
     window.open(data.signedUrl, "_blank", "noopener");
@@ -136,7 +164,11 @@ function BillingPage() {
       <div>
         <PageHeader
           title="Billing & Payments"
-          description={filter ? `Filtered: ${filter}` : "Fee notes, VAT billing register, and payment verification."}
+          description={
+            filter
+              ? `Filtered: ${filter}`
+              : "Fee notes, VAT billing register, and payment verification."
+          }
           actions={
             <>
               <ChargeDialog clients={clients.data ?? []} onDone={refresh} />
@@ -154,13 +186,20 @@ function BillingPage() {
             <DataTable
               rows={chargeRows}
               getId={(r) => r.id ?? ""}
-              searchText={(r) => [r.description, clientName(r.client_id), categoryLabel(r.category)].join(" ")}
+              searchText={(r) =>
+                [r.description, clientName(r.client_id), categoryLabel(r.category)].join(" ")
+              }
               emptyTitle="No charges"
               emptyDescription="Add fees and disbursements to bill clients."
               columns={[
                 { key: "date", header: "Date", cell: (r) => formatDate(r.charge_date) },
                 { key: "client", header: "Client", cell: (r) => clientName(r.client_id) },
-                { key: "cat", header: "Category", cell: (r) => categoryLabel(r.category), hideOnMobile: true },
+                {
+                  key: "cat",
+                  header: "Category",
+                  cell: (r) => categoryLabel(r.category),
+                  hideOnMobile: true,
+                },
                 {
                   key: "desc",
                   header: "Description",
@@ -176,15 +215,31 @@ function BillingPage() {
                     </div>
                   ),
                 },
-                { key: "amt", header: "Amount", className: "text-right", cell: (r) => formatKsh(r.amount) },
+                {
+                  key: "amt",
+                  header: "Amount",
+                  className: "text-right",
+                  cell: (r) => formatKsh(r.amount),
+                },
                 {
                   key: "bal",
                   header: "Balance",
                   className: "text-right",
                   cell: (r) => <span className="font-medium">{formatKsh(r.balance)}</span>,
                 },
-                { key: "due", header: "Due", cell: (r) => formatDate(r.due_date), hideOnMobile: true },
-                { key: "st", header: "Status", cell: (r) => <StatusBadge status={r.is_overdue ? "overdue" : (r.status ?? "pending")} /> },
+                {
+                  key: "due",
+                  header: "Due",
+                  cell: (r) => formatDate(r.due_date),
+                  hideOnMobile: true,
+                },
+                {
+                  key: "st",
+                  header: "Status",
+                  cell: (r) => (
+                    <StatusBadge status={r.is_overdue ? "overdue" : (r.status ?? "pending")} />
+                  ),
+                },
                 {
                   key: "act",
                   header: "",
@@ -235,10 +290,16 @@ function BillingPage() {
             {chargeTotal > PAGE_SIZE && (
               <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                 <span>
-                  Showing {chargePage * PAGE_SIZE + 1}–{Math.min((chargePage + 1) * PAGE_SIZE, chargeTotal)} of {chargeTotal}
+                  Showing {chargePage * PAGE_SIZE + 1}–
+                  {Math.min((chargePage + 1) * PAGE_SIZE, chargeTotal)} of {chargeTotal}
                 </span>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={chargePage === 0} onClick={() => setChargePage((p) => p - 1)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={chargePage === 0}
+                    onClick={() => setChargePage((p) => p - 1)}
+                  >
                     Previous
                   </Button>
                   <Button
@@ -267,27 +328,61 @@ function BillingPage() {
             <DataTable
               rows={paymentRows}
               getId={(r) => r.id}
-              searchText={(r) => [r.receipt_number, r.clients?.full_name, r.reference, r.matters?.matter_number, r.notes].join(" ")}
+              searchText={(r) =>
+                [
+                  r.receipt_number,
+                  r.clients?.full_name,
+                  r.reference,
+                  r.matters?.matter_number,
+                  r.notes,
+                ].join(" ")
+              }
               emptyTitle="No payments recorded"
               columns={[
-                { key: "rc", header: "Receipt", cell: (r) => <span className="font-mono text-xs">{r.receipt_number}</span> },
+                {
+                  key: "rc",
+                  header: "Receipt",
+                  cell: (r) => <span className="font-mono text-xs">{r.receipt_number}</span>,
+                },
                 { key: "date", header: "Date", cell: (r) => formatDate(r.paid_on) },
                 { key: "client", header: "Client", cell: (r) => r.clients?.full_name ?? "—" },
                 {
                   key: "matter",
                   header: "Matter",
-                  cell: (r) => (r.matters ? `${r.matters.matter_number} — ${r.matters.title}` : "On account"),
+                  cell: (r) =>
+                    r.matters ? `${r.matters.matter_number} — ${r.matters.title}` : "On account",
                   hideOnMobile: true,
                 },
-                { key: "m", header: "Method", cell: (r) => methodLabel(r.method), hideOnMobile: true },
-                { key: "ref", header: "Reference", cell: (r) => r.reference ?? "—", hideOnMobile: true },
-                { key: "amt", header: "Amount", className: "text-right", cell: (r) => formatKsh(r.amount) },
+                {
+                  key: "m",
+                  header: "Method",
+                  cell: (r) => methodLabel(r.method),
+                  hideOnMobile: true,
+                },
+                {
+                  key: "ref",
+                  header: "Reference",
+                  cell: (r) => r.reference ?? "—",
+                  hideOnMobile: true,
+                },
+                {
+                  key: "amt",
+                  header: "Amount",
+                  className: "text-right",
+                  cell: (r) => formatKsh(r.amount),
+                },
                 {
                   key: "ev",
                   header: "Evidence",
                   cell: (r) =>
-                    r.evidence_path ? (
-                      <Button size="sm" variant="outline" onClick={() => openEvidence(r.evidence_path!)}>
+                    !canAccessPrivateStorage ? (
+                      <span className="text-xs text-muted-foreground">Restricted</span>
+                    ) : r.evidence_path ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openEvidence(r.evidence_path!)}
+                      >
                         <FileImage className="h-4 w-4" /> View
                       </Button>
                     ) : (
@@ -299,7 +394,13 @@ function BillingPage() {
                   header: "Verification",
                   cell: (r) => (
                     <div className="flex items-center gap-1">
-                      <StatusBadge status={r.verification_status === "pending" ? "pending_verification" : r.verification_status} />
+                      <StatusBadge
+                        status={
+                          r.verification_status === "pending"
+                            ? "pending_verification"
+                            : r.verification_status
+                        }
+                      />
                       {canVerify && r.verification_status === "pending" && (
                         <>
                           <Button
@@ -317,7 +418,12 @@ function BillingPage() {
                             confirmLabel="Reject & reverse"
                             onConfirm={() => verify.mutate({ id: r.id, decision: "rejected" })}
                             trigger={
-                              <Button size="icon" variant="ghost" aria-label="Mark rejected" disabled={verify.isPending}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                aria-label="Mark rejected"
+                                disabled={verify.isPending}
+                              >
                                 <X className="h-4 w-4" />
                               </Button>
                             }
@@ -334,7 +440,9 @@ function BillingPage() {
                               receipt_number: r.receipt_number,
                               paid_on: r.paid_on,
                               client_name: r.clients?.full_name ?? "—",
-                              matter_label: r.matters ? `${r.matters.matter_number} — ${r.matters.title}` : "Client Account",
+                              matter_label: r.matters
+                                ? `${r.matters.matter_number} — ${r.matters.title}`
+                                : "Client Account",
                               method: r.method,
                               reference: r.reference,
                               amount: r.amount,
@@ -354,10 +462,16 @@ function BillingPage() {
             {paymentTotal > PAGE_SIZE && (
               <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                 <span>
-                  Showing {paymentPage * PAGE_SIZE + 1}–{Math.min((paymentPage + 1) * PAGE_SIZE, paymentTotal)} of {paymentTotal}
+                  Showing {paymentPage * PAGE_SIZE + 1}–
+                  {Math.min((paymentPage + 1) * PAGE_SIZE, paymentTotal)} of {paymentTotal}
                 </span>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={paymentPage === 0} onClick={() => setPaymentPage((p) => p - 1)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={paymentPage === 0}
+                    onClick={() => setPaymentPage((p) => p - 1)}
+                  >
                     Previous
                   </Button>
                   <Button

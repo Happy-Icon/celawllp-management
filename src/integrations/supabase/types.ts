@@ -336,9 +336,11 @@ export type Database = {
           converted_client_id: string | null;
           converted_matter_id: string | null;
           created_at: string;
+          google_meet_url: string | null;
           id: string;
           notes: string | null;
           practice_area: Database["public"]["Enums"]["matter_type"];
+          practice_area_label: string | null;
           preferred_date: string;
           preferred_time: string;
           reminder_sent_at: string | null;
@@ -355,9 +357,11 @@ export type Database = {
           converted_client_id?: string | null;
           converted_matter_id?: string | null;
           created_at?: string;
+          google_meet_url?: string | null;
           id?: string;
           notes?: string | null;
           practice_area?: Database["public"]["Enums"]["matter_type"];
+          practice_area_label?: string | null;
           preferred_date: string;
           preferred_time: string;
           reminder_sent_at?: string | null;
@@ -374,9 +378,11 @@ export type Database = {
           converted_client_id?: string | null;
           converted_matter_id?: string | null;
           created_at?: string;
+          google_meet_url?: string | null;
           id?: string;
           notes?: string | null;
           practice_area?: Database["public"]["Enums"]["matter_type"];
+          practice_area_label?: string | null;
           preferred_date?: string;
           preferred_time?: string;
           reminder_sent_at?: string | null;
@@ -582,6 +588,147 @@ export type Database = {
             columns: ["matter_id"];
             isOneToOne: false;
             referencedRelation: "matters";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      google_calendar_connections: {
+        Row: {
+          access_token_enc: string;
+          calendar_id: string;
+          calendar_summary: string;
+          created_at: string;
+          google_email: string;
+          last_error: string | null;
+          last_synced_at: string | null;
+          refresh_token_enc: string;
+          scope: string;
+          sync_enabled: boolean;
+          token_expires_at: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          access_token_enc: string;
+          calendar_id: string;
+          calendar_summary?: string;
+          created_at?: string;
+          google_email: string;
+          last_error?: string | null;
+          last_synced_at?: string | null;
+          refresh_token_enc: string;
+          scope?: string;
+          sync_enabled?: boolean;
+          token_expires_at: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          access_token_enc?: string;
+          calendar_id?: string;
+          calendar_summary?: string;
+          created_at?: string;
+          google_email?: string;
+          last_error?: string | null;
+          last_synced_at?: string | null;
+          refresh_token_enc?: string;
+          scope?: string;
+          sync_enabled?: boolean;
+          token_expires_at?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "google_calendar_connections_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      google_calendar_events: {
+        Row: {
+          created_at: string;
+          entity_id: string;
+          entity_type: string;
+          google_calendar_id: string;
+          google_event_id: string;
+          google_meet_url: string | null;
+          id: string;
+          include_client_invite: boolean;
+          last_synced_at: string;
+          updated_at: string;
+          user_id: string;
+        };
+        Insert: {
+          created_at?: string;
+          entity_id: string;
+          entity_type: string;
+          google_calendar_id: string;
+          google_event_id: string;
+          google_meet_url?: string | null;
+          id?: string;
+          include_client_invite?: boolean;
+          last_synced_at?: string;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          entity_id?: string;
+          entity_type?: string;
+          google_calendar_id?: string;
+          google_event_id?: string;
+          google_meet_url?: string | null;
+          id?: string;
+          include_client_invite?: boolean;
+          last_synced_at?: string;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "google_calendar_events_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      google_oauth_states: {
+        Row: {
+          created_at: string;
+          expires_at: string;
+          redirect_uri: string;
+          return_to: string;
+          state: string;
+          user_id: string;
+        };
+        Insert: {
+          created_at?: string;
+          expires_at: string;
+          redirect_uri: string;
+          return_to?: string;
+          state: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          expires_at?: string;
+          redirect_uri?: string;
+          return_to?: string;
+          state?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "google_oauth_states_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -971,6 +1118,9 @@ export type Database = {
       };
       profiles: {
         Row: {
+          admin_mfa_recovery_pending: boolean;
+          admin_mfa_verified_after: string;
+          account_status: string;
           created_at: string;
           email: string;
           full_name: string;
@@ -981,6 +1131,9 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          admin_mfa_recovery_pending?: boolean;
+          admin_mfa_verified_after?: string;
+          account_status?: string;
           created_at?: string;
           email: string;
           full_name?: string;
@@ -991,6 +1144,9 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          admin_mfa_recovery_pending?: boolean;
+          admin_mfa_verified_after?: string;
+          account_status?: string;
           created_at?: string;
           email?: string;
           full_name?: string;
@@ -999,6 +1155,69 @@ export type Database = {
           phone?: string | null;
           title?: string | null;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      lawyer_applications: {
+        Row: {
+          applicant_id: string;
+          application_statement: string;
+          email: string;
+          full_name: string;
+          id: string;
+          phone: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          status: string;
+          submitted_at: string;
+        };
+        Insert: {
+          applicant_id: string;
+          application_statement: string;
+          email: string;
+          full_name: string;
+          id?: string;
+          phone?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          status?: string;
+          submitted_at?: string;
+        };
+        Update: {
+          applicant_id?: string;
+          application_statement?: string;
+          email?: string;
+          full_name?: string;
+          id?: string;
+          phone?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          status?: string;
+          submitted_at?: string;
+        };
+        Relationships: [];
+      };
+      auth_activity_logs: {
+        Row: {
+          actor_id: string | null;
+          created_at: string;
+          event_type: string;
+          id: number;
+          user_id: string;
+        };
+        Insert: {
+          actor_id?: string | null;
+          created_at?: string;
+          event_type: string;
+          id?: never;
+          user_id: string;
+        };
+        Update: {
+          actor_id?: string | null;
+          created_at?: string;
+          event_type?: string;
+          id?: never;
+          user_id?: string;
         };
         Relationships: [];
       };
@@ -1176,6 +1395,22 @@ export type Database = {
         Args: { _note?: string | null; _reminder_id: string };
         Returns: string | null;
       };
+      complete_admin_mfa_recovery: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+      submit_lawyer_application: {
+        Args: { _application_statement: string; _full_name: string; _phone?: string | null };
+        Returns: string;
+      };
+      review_lawyer_application: {
+        Args: { _application_id: string; _decision: string };
+        Returns: Json;
+      };
+      record_auth_activity: {
+        Args: { _event_type: string };
+        Returns: undefined;
+      };
       convert_consultation_to_matter: {
         Args: {
           _client_type?: string;
@@ -1256,6 +1491,10 @@ export type Database = {
         };
         Returns: undefined;
       };
+      set_user_account_status: {
+        Args: { _account_status: string; _target_user_id: string };
+        Returns: undefined;
+      };
       verify_payment: {
         Args: {
           _decision: Database["public"]["Enums"]["payment_verification_status"];
@@ -1266,7 +1505,7 @@ export type Database = {
       };
     };
     Enums: {
-      app_role: "admin" | "advocate" | "staff";
+      app_role: "admin" | "advocate" | "staff" | "secretary";
       charge_status: "pending" | "partially_paid" | "paid" | "cancelled";
       consultation_status: "pending" | "confirmed" | "rescheduled" | "completed" | "cancelled";
       matter_status: "pending" | "in_progress" | "completed" | "cancelled";
@@ -1379,7 +1618,7 @@ export type Enums<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "advocate", "staff"],
+      app_role: ["admin", "advocate", "staff", "secretary"],
       charge_status: ["pending", "partially_paid", "paid", "cancelled"],
       consultation_status: ["pending", "confirmed", "rescheduled", "completed", "cancelled"],
       matter_status: ["pending", "in_progress", "completed", "cancelled"],
