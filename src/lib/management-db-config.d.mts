@@ -20,4 +20,5 @@ export declare function parseManagementDatabaseUrl(
   host: string;
   username: string;
   environment: "local" | "production" | "staging";
+  sslMode: "disable" | "require" | "verify-full";
 };

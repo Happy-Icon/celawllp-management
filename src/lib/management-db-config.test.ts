@@ -144,4 +144,49 @@ describe("management staging connection guards", () => {
       "production",
     );
   });
+
+  it("allows Supabase IPv4 Session and Transaction Pooler URLs for production cutover", () => {
+    const sessionPoolerRequire = `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require`;
+    const txPoolerVerifyFull = `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=verify-full`;
+
+    expect(() => parseManagementDatabaseUrl(sessionPoolerRequire)).toThrow();
+
+    const parsedSession = parseManagementDatabaseUrl(sessionPoolerRequire, {
+      productionCutover: true,
+    });
+    expect(parsedSession.environment).toBe("production");
+    expect(parsedSession.sslMode).toBe("require");
+    expect(parsedSession.username).toBe("management_prod_login.rjfrsssybrntbqndoerr");
+
+    const parsedTx = parseManagementDatabaseUrl(txPoolerVerifyFull, {
+      productionCutover: true,
+    });
+    expect(parsedTx.environment).toBe("production");
+    expect(parsedTx.sslMode).toBe("verify-full");
+
+    expect(() =>
+      parseManagementDatabaseUrl(
+        `postgresql://management_prod_login.otherprojectref:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+        { productionCutover: true },
+      ),
+    ).toThrow();
+    expect(() =>
+      parseManagementDatabaseUrl(
+        `postgresql://postgres.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+        { productionCutover: true },
+      ),
+    ).toThrow();
+    expect(() =>
+      parseManagementDatabaseUrl(
+        `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@evil.pooler.supabase.com:5432/postgres?sslmode=require`,
+        { productionCutover: true },
+      ),
+    ).toThrow();
+    expect(() =>
+      parseManagementDatabaseUrl(
+        `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=disable`,
+        { productionCutover: true },
+      ),
+    ).toThrow();
+  });
 });

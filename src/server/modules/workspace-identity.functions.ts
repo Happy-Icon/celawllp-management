@@ -21,9 +21,14 @@ export const getManagementWorkspaceIdentity = createServerFn({ method: "GET" })
       if (!identity) throw new Error("The management workspace is unavailable.");
       return identity;
     } catch (error) {
+      const errorCode =
+        typeof (error as { code?: unknown } | null)?.code === "string"
+          ? (error as { code: string }).code
+          : "NONE";
       console.error(
         "[getManagementWorkspaceIdentity] request denied:",
         error instanceof Error ? error.name : "UnknownError",
+        errorCode,
       );
       throw new Error("The management workspace is unavailable.");
     }

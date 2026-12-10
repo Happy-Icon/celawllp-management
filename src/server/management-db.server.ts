@@ -4,6 +4,29 @@ import type { WorkspaceIdentityRow } from "@/lib/workspace-identity";
 
 let database: ReturnType<typeof postgres> | undefined;
 
+function resolvePostgresSsl(validated: {
+  environment: string;
+  sslMode: "disable" | "require" | "verify-full";
+}): false | "require" | "verify-full" | { ca: string; rejectUnauthorized: true } {
+  if (validated.environment === "local") {
+    return false;
+  }
+
+  const customCaCert = process.env["MANAGEMENT_DATABASE_CA_CERT"]?.trim();
+  if (customCaCert) {
+    return {
+      ca: customCaCert.replace(/\\n/g, "\n"),
+      rejectUnauthorized: true,
+    };
+  }
+
+  if (validated.environment === "production" && validated.sslMode === "require") {
+    return "require";
+  }
+
+  return "verify-full";
+}
+
 function managementDatabase(): {
   sql: ReturnType<typeof postgres>;
   environment: "local" | "production" | "staging";
@@ -22,7 +45,7 @@ function managementDatabase(): {
   });
   if (!database) {
     database = postgres(validated.connectionString, {
-      ssl: validated.environment === "local" ? false : "verify-full",
+      ssl: resolvePostgresSsl(validated),
       connect_timeout: 5,
       idle_timeout: 10,
       max: 2,
