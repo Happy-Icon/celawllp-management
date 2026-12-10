@@ -1,8 +1,17 @@
 import type { ReactNode } from "react";
-import { AlertCircle, Inbox, Loader2 } from "lucide-react";
+import { AlertCircle, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { InfinityLoop } from "@/components/ui/infinity-loop";
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -16,13 +25,22 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function LoadingState({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> {label}
+    <div className="flex min-h-[240px] w-full flex-col items-center justify-center gap-3 py-16 text-center text-sm text-muted-foreground">
+      <InfinityLoop className="h-10 w-10 text-primary" />
+      <span>{label}</span>
     </div>
   );
 }
 
-export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-card px-6 py-14 text-center">
       <Inbox className="h-8 w-8 text-muted-foreground" />
@@ -40,7 +58,11 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       <AlertCircle className="h-7 w-7 text-destructive" />
       <p className="mt-2 font-medium text-foreground">Couldn't load this data</p>
       <p className="mt-1 text-sm text-muted-foreground">{msg}</p>
-      {onRetry && <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>Try again</Button>}
+      {onRetry && (
+        <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
+          Try again
+        </Button>
+      )}
     </div>
   );
 }

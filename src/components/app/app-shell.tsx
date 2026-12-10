@@ -37,6 +37,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { Button } from "@/components/ui/button";
 import { AdminMfaGate } from "@/components/app/admin-mfa-gate";
+import { InfinityLoop } from "@/components/ui/infinity-loop";
 import type { WorkspaceCategoryFilter, WorkspaceTab } from "@/lib/workspace-navigation";
 
 const coreNav = [
@@ -197,7 +198,13 @@ export function AppShell() {
 
   if (isLoadingUser) {
     return (
-      <div className="p-8 text-center text-sm text-muted-foreground">Loading secure workspace…</div>
+      <div className="flex min-h-screen w-full flex-col items-center justify-center bg-background px-6 text-center">
+        <InfinityLoop className="h-14 w-14 text-primary" />
+        <p className="mt-4 font-display text-lg font-semibold tracking-wider text-foreground">
+          C <span className="text-[#c8a45c]">&amp;</span> E
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">Loading secure workspace…</p>
+      </div>
     );
   }
 
