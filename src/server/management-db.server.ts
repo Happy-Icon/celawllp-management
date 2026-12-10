@@ -33,7 +33,11 @@ function managementDatabase(): {
 } {
   const connectionString = process.env["MANAGEMENT_DATABASE_URL"];
   if (!connectionString) {
-    throw new Error("Restricted management database access is not configured.");
+    const error = new Error("Restricted management database access is not configured.") as Error & {
+      code?: string;
+    };
+    error.code = "DB_URL_MISSING";
+    throw error;
   }
 
   const localRehearsal = process.env["MANAGEMENT_LOCAL_REHEARSAL"] === "true";
@@ -132,7 +136,27 @@ async function assertRestrictedDatabaseRole(
     role.owner_bypasses_rls ||
     role.owner_can_login
   ) {
-    throw new Error("Restricted management database role configuration failed verification.");
+    const error = new Error(
+      "Restricted management database role configuration failed verification.",
+    ) as Error & { code?: string; diagnostic?: Record<string, unknown> };
+    error.code = "ROLE_VERIFY_FAILED";
+    error.diagnostic = {
+      rowFound: Boolean(role),
+      sessionUserMatches: role ? role.session_user === expectedRole : false,
+      currentUserMatches: role ? role.current_user === role.session_user : false,
+      isSuperuser: role ? Boolean(role.is_superuser) : null,
+      bypassesRls: role ? Boolean(role.bypasses_rls) : null,
+      canLogin: role ? Boolean(role.can_login) : null,
+      inheritsExecutor: role ? Boolean(role.inherits_executor) : null,
+      canCallIdentityRead: role ? Boolean(role.can_call_identity_read) : null,
+      cannotReadProfiles: role ? Boolean(role.cannot_read_profiles_directly) : null,
+      cannotReadRoles: role ? Boolean(role.cannot_read_roles_directly) : null,
+      ownerMatches: role ? role.function_owner === "management_identity_owner" : null,
+      ownerRestricted: role
+        ? !role.owner_is_superuser && !role.owner_bypasses_rls && !role.owner_can_login
+        : null,
+    };
+    throw error;
   }
 }
 

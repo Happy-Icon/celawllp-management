@@ -188,5 +188,59 @@ describe("management staging connection guards", () => {
         { productionCutover: true },
       ),
     ).toThrow();
+
+    const poolerOmittedSsl = `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres`;
+    const parsedOmittedSsl = parseManagementDatabaseUrl(poolerOmittedSsl, {
+      productionCutover: true,
+    });
+    expect(parsedOmittedSsl.environment).toBe("production");
+    expect(parsedOmittedSsl.sslMode).toBe("require");
+
+    const poolerPgbouncer = `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true`;
+    expect(parseManagementDatabaseUrl(poolerPgbouncer, { productionCutover: true }).sslMode).toBe(
+      "require",
+    );
+
+    const poolerPgbouncerOnly = `postgresql://management_prod_login.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?pgbouncer=true`;
+    expect(
+      parseManagementDatabaseUrl(poolerPgbouncerOnly, { productionCutover: true }).sslMode,
+    ).toBe("require");
+
+    let syntaxError: (Error & { code?: string; diagnostic?: unknown }) | undefined;
+    try {
+      parseManagementDatabaseUrl("not-a-valid-url-p@ss[word", { productionCutover: true });
+    } catch (error) {
+      syntaxError = error as Error & { code?: string; diagnostic?: unknown };
+    }
+    expect(syntaxError?.code).toBe("DB_URL_SYNTAX_INVALID");
+    expect(syntaxError?.message).not.toContain("p@ss[word");
+    expect(JSON.stringify(syntaxError?.diagnostic ?? {})).not.toContain("p@ss[word");
+
+    let hashPasswordError: (Error & { code?: string; diagnostic?: unknown }) | undefined;
+    try {
+      parseManagementDatabaseUrl(
+        `postgresql://management_prod_login.rjfrsssybrntbqndoerr:p@ss#word@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+        { productionCutover: true },
+      );
+    } catch (error) {
+      hashPasswordError = error as Error & { code?: string; diagnostic?: unknown };
+    }
+    expect(hashPasswordError?.code).toBe("DB_URL_POLICY_REJECTED");
+    expect(hashPasswordError?.message).not.toContain("p@ss#word");
+    expect(JSON.stringify(hashPasswordError?.diagnostic ?? {})).not.toContain("p@ss#word");
+
+    let policyError: (Error & { code?: string; diagnostic?: unknown }) | undefined;
+    try {
+      parseManagementDatabaseUrl(
+        `postgresql://postgres.rjfrsssybrntbqndoerr:${fakePassword}@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+        { productionCutover: true },
+      );
+    } catch (error) {
+      policyError = error as Error & { code?: string; diagnostic?: unknown };
+    }
+    expect(policyError?.code).toBe("DB_URL_POLICY_REJECTED");
+    expect(policyError?.message).not.toContain(fakePassword);
+    expect(JSON.stringify(policyError?.diagnostic ?? {})).not.toContain(fakePassword);
+    expect(JSON.stringify(policyError?.diagnostic ?? {})).not.toContain("eu-central-1");
   });
 });

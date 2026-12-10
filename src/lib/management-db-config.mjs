@@ -65,16 +65,31 @@ export function assertManagementWorkspaceSupabaseUrl(value, options = {}) {
   return "staging";
 }
 
+function createConfigError(message, code, diagnostic) {
+  const error = new Error(message);
+  error.code = code;
+  if (diagnostic) {
+    error.diagnostic = diagnostic;
+  }
+  return error;
+}
+
+const ALLOWED_POOLER_QUERY_KEYS = new Set(["sslmode", "pgbouncer"]);
+
 export function parseManagementDatabaseUrl(value, options = {}) {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new Error("MANAGEMENT_DATABASE_URL is not a valid restricted staging connection URL.");
+    throw createConfigError(
+      "MANAGEMENT_DATABASE_URL is not a valid restricted staging connection URL.",
+      "DB_URL_SYNTAX_INVALID",
+      { hint: "Check URL syntax and percent-encode any special characters in the password." },
+    );
   }
 
   const searchEntries = [...url.searchParams.entries()];
-  const sslMode =
+  const soleSslMode =
     searchEntries.length === 1 && searchEntries[0][0] === "sslmode" ? searchEntries[0][1] : null;
   const decodedUsername = decodeURIComponent(url.username);
 
@@ -84,25 +99,35 @@ export function parseManagementDatabaseUrl(value, options = {}) {
     url.hostname === MANAGEMENT_LOCAL_DATABASE_HOST &&
     ["5432", "54322"].includes(url.port) &&
     decodedUsername === "management_local_login" &&
-    sslMode === "disable";
+    soleSslMode === "disable";
+
   const isPinnedProductionDirect =
     options.productionCutover === true &&
     url.hostname === MANAGEMENT_PRODUCTION_DATABASE_HOST &&
     url.port === "5432" &&
     decodedUsername === "management_prod_login" &&
-    (sslMode === "verify-full" || sslMode === "require");
+    (soleSslMode === "verify-full" || soleSslMode === "require");
+
+  const poolerKeysValid = searchEntries.every(([key]) => ALLOWED_POOLER_QUERY_KEYS.has(key));
+  const rawPoolerSslMode = url.searchParams.get("sslmode");
+  const poolerSslModeValid =
+    rawPoolerSslMode === null ||
+    rawPoolerSslMode === "require" ||
+    rawPoolerSslMode === "verify-full";
   const isPinnedProductionPooler =
     options.productionCutover === true &&
     SUPABASE_POOLER_HOST_PATTERN.test(url.hostname) &&
-    ["5432", "6543"].includes(url.port) &&
+    ["", "5432", "6543"].includes(url.port) &&
     decodedUsername === `management_prod_login.${MANAGEMENT_PRODUCTION_PROJECT_REF}` &&
-    (sslMode === "verify-full" || sslMode === "require");
+    poolerKeysValid &&
+    poolerSslModeValid;
+
   const isPinnedProduction = isPinnedProductionDirect || isPinnedProductionPooler;
   const isPinnedStaging =
     url.hostname === MANAGEMENT_STAGING_DATABASE_HOST &&
     url.port === "5432" &&
     decodedUsername === "management_staging_login" &&
-    sslMode === "verify-full";
+    soleSslMode === "verify-full";
 
   if (
     !["postgres:", "postgresql:"].includes(url.protocol) ||
@@ -111,16 +136,44 @@ export function parseManagementDatabaseUrl(value, options = {}) {
     url.hash ||
     (!isLocalRehearsal && !isPinnedProduction && !isPinnedStaging)
   ) {
-    throw new Error(
+    const hostKind = SUPABASE_POOLER_HOST_PATTERN.test(url.hostname)
+      ? "supabase_pooler"
+      : url.hostname === MANAGEMENT_PRODUCTION_DATABASE_HOST
+        ? "prod_direct"
+        : url.hostname === MANAGEMENT_STAGING_DATABASE_HOST
+          ? "staging_direct"
+          : "other";
+    throw createConfigError(
       "MANAGEMENT_DATABASE_URL must use the restricted staging connection or explicitly enabled loopback rehearsal.",
+      "DB_URL_POLICY_REJECTED",
+      {
+        productionCutover: options.productionCutover === true,
+        localRehearsal: options.localRehearsal === true,
+        protocolValid: ["postgres:", "postgresql:"].includes(url.protocol),
+        pathValid: url.pathname === "/postgres",
+        hasPassword: Boolean(url.password),
+        hasHash: Boolean(url.hash),
+        hostKind,
+        port: url.port || "default",
+        sslMode: rawPoolerSslMode ?? "omitted",
+        usernameMatchesProdDirect: decodedUsername === "management_prod_login",
+        usernameMatchesProdPooler:
+          decodedUsername === `management_prod_login.${MANAGEMENT_PRODUCTION_PROJECT_REF}`,
+      },
     );
   }
+
+  const resolvedSslMode = isLocalRehearsal
+    ? "disable"
+    : isPinnedProductionPooler
+      ? (rawPoolerSslMode ?? "require")
+      : soleSslMode;
 
   return {
     connectionString: value,
     host: url.hostname,
     username: decodedUsername,
     environment: isLocalRehearsal ? "local" : isPinnedProduction ? "production" : "staging",
-    sslMode,
+    sslMode: resolvedSslMode,
   };
 }

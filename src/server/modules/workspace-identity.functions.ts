@@ -13,22 +13,39 @@ export const getManagementWorkspaceIdentity = createServerFn({ method: "GET" })
     try {
       const { readWorkspaceIdentity } = await import("@/server/management-db.server");
       const row = await readWorkspaceIdentity(actorId.data);
+      if (!row) {
+        const emptyError = new Error("The management workspace is unavailable.") as Error & {
+          code?: string;
+        };
+        emptyError.code = "IDENTITY_ROW_EMPTY";
+        throw emptyError;
+      }
+
       const identity = resolveWorkspaceIdentity(actorId.data, row, {
         aal: context.claims.aal,
         iat: context.claims.iat,
       });
 
-      if (!identity) throw new Error("The management workspace is unavailable.");
+      if (!identity) {
+        const rejectedError = new Error("The management workspace is unavailable.") as Error & {
+          code?: string;
+        };
+        rejectedError.code = "IDENTITY_RESOLVE_REJECTED";
+        throw rejectedError;
+      }
       return identity;
     } catch (error) {
-      const errorCode =
-        typeof (error as { code?: unknown } | null)?.code === "string"
-          ? (error as { code: string }).code
-          : "NONE";
+      const errObj = error as { code?: unknown; diagnostic?: unknown } | null;
+      const errorCode = typeof errObj?.code === "string" ? errObj.code : "NONE";
+      const diagnostic =
+        errObj?.diagnostic && typeof errObj.diagnostic === "object"
+          ? JSON.stringify(errObj.diagnostic)
+          : "";
       console.error(
         "[getManagementWorkspaceIdentity] request denied:",
         error instanceof Error ? error.name : "UnknownError",
         errorCode,
+        diagnostic,
       );
       throw new Error("The management workspace is unavailable.");
     }
