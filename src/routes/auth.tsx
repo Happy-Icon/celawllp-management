@@ -2,9 +2,10 @@ import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-ro
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { toast } from "sonner";
-import { MailCheck, RotateCcw } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, Mail, MailCheck, RotateCcw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/app/auth-layout";
+import { OtpCodeInput } from "@/components/app/otp-code-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,7 +65,7 @@ function AuthPage() {
     const { error: otpErr } = await supabase.auth.signInWithOtp({
       email: parsed.data.email,
       options: {
-        // Strict invite-only: only Admin-invited @celawllp.com accounts can sign in
+        // Strict invite-only: only Admin-invited firm accounts can sign in
         shouldCreateUser: false,
         captchaToken: captchaToken ?? undefined,
       },
@@ -82,7 +83,7 @@ function AuthPage() {
     setEmail(parsed.data.email);
     setCode("");
     setStep("code");
-    toast.success(`A verification code was sent to ${parsed.data.email}`);
+    toast.success(`An 8-digit verification code was sent to ${parsed.data.email}`);
   }
 
   async function verifyCode(e: React.FormEvent) {
@@ -90,7 +91,10 @@ function AuthPage() {
     setError(null);
     const parsed = otpVerifySchema.safeParse({ email, code });
     if (!parsed.success)
-      return setError(parsed.error.issues[0]?.message ?? "Enter a valid 6-digit code.");
+      return setError(
+        parsed.error.issues[0]?.message ??
+          "Enter the 8-digit verification code sent to your email.",
+      );
 
     setBusy(true);
     const { error: verifyErr } = await supabase.auth.verifyOtp({
@@ -110,30 +114,38 @@ function AuthPage() {
 
   return (
     <AuthLayout
-      title={step === "email" ? "Staff Sign In" : "Enter verification code"}
+      eyebrow={step === "email" ? "Step 1 of 2 · Firm Email" : "Step 2 of 2 · 8-Digit Verification"}
+      title={step === "email" ? "Staff Sign In" : "Enter Verification Code"}
       subtitle={
         step === "email"
-          ? "Passwordless access — enter your firm account email to receive a one-time code."
-          : `We sent a one-time verification code to ${email}. Enter all digits from the latest email.`
+          ? "Passwordless access — enter your firm email to receive an 8-digit one-time sign-in code."
+          : `We sent an 8-digit verification code to ${email}. Enter all digits from the latest email.`
       }
     >
       {step === "email" ? (
         <form onSubmit={requestCode} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="email">Email address</Label>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="name@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
+            <Label htmlFor="email">Firm email address</Label>
+            <div className="relative">
+              <Mail
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                placeholder="advocate@celawllp.com"
+                className="h-11 pl-10"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
           </div>
 
           {TURNSTILE_SITE_KEY ? (
-            <div className="pt-1">
+            <div className="flex justify-center pt-1">
               <Turnstile
                 ref={turnstileRef}
                 siteKey={TURNSTILE_SITE_KEY}
@@ -150,61 +162,99 @@ function AuthPage() {
               />
             </div>
           ) : (
-            <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+            <p className="rounded-lg border border-dashed bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
               {import.meta.env.PROD
                 ? "Turnstile site key missing (VITE_TURNSTILE_SITE_KEY)."
                 : "Local dev: add Cloudflare's test key 1x00000000000000000000AA to VITE_TURNSTILE_SITE_KEY in .env to test Turnstile."}
             </p>
           )}
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
           <Button
             type="submit"
-            className="w-full"
+            className="h-11 w-full gap-2"
             disabled={busy || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}
           >
-            {busy ? "Sending code…" : "Send sign-in code"}
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Sending code…
+              </>
+            ) : (
+              <>
+                Send 8-digit sign-in code <ArrowRight className="h-4 w-4" />
+              </>
+            )}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
+
+          <div className="border-t pt-4 text-center text-sm text-muted-foreground">
             Applying to join the firm?{" "}
             <Link to="/lawyer-application" className="font-medium text-primary hover:underline">
               Submit a lawyer application
             </Link>
             .
-          </p>
+          </div>
         </form>
       ) : (
-        <form onSubmit={verifyCode} className="space-y-4">
-          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            <MailCheck className="h-4 w-4 shrink-0 text-primary" />
-            <span className="truncate">Code sent to {email}</span>
+        <form onSubmit={verifyCode} className="space-y-5">
+          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <MailCheck className="h-4 w-4 shrink-0 text-[#c8a45c]" />
+              <span className="truncate font-medium text-foreground">{email}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setError(null);
+                resetCaptcha();
+              }}
+              className="shrink-0 font-medium text-primary hover:underline"
+            >
+              Change
+            </button>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="otp-code">Email verification code</Label>
-            <Input
+          <div className="space-y-2">
+            <Label htmlFor="otp-code">8-digit email verification code</Label>
+            <OtpCodeInput
               id="otp-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={8}
-              placeholder="Enter code"
-              className="text-center font-mono text-xl tracking-[0.3em]"
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
-              required
+              onChange={setCode}
+              length={8}
+              disabled={busy}
+              autoFocus
             />
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
-          <Button type="submit" className="w-full" disabled={busy || code.length < 6}>
-            {busy ? "Verifying…" : "Verify & Sign in"}
+          <Button type="submit" className="h-11 w-full gap-2" disabled={busy || code.length < 6}>
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
+              </>
+            ) : (
+              <>
+                Verify &amp; Sign in <ArrowRight className="h-4 w-4" />
+              </>
+            )}
           </Button>
 
           <button
             type="button"
-            className="inline-flex w-full items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
+            className="inline-flex w-full items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             onClick={() => {
               setStep("email");
               setCode("");
@@ -213,7 +263,7 @@ function AuthPage() {
             }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Use another email or resend code
+            Use another email or request a new code
           </button>
         </form>
       )}

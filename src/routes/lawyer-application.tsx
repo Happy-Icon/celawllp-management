@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { MailCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Mail, MailCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/app/auth-layout";
+import { OtpCodeInput } from "@/components/app/otp-code-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +65,7 @@ function LawyerApplicationPage() {
     if (otpError)
       return setError("Could not send a verification code. Check the email and try again.");
     setEmail(parsed.data);
+    setCode("");
     setStep("code");
   }
 
@@ -72,7 +74,10 @@ function LawyerApplicationPage() {
     setError(null);
     const parsed = otpVerifySchema.safeParse({ email, code });
     if (!parsed.success)
-      return setError(parsed.error.issues[0]?.message ?? "Enter the current email code.");
+      return setError(
+        parsed.error.issues[0]?.message ??
+          "Enter the 8-digit verification code sent to your email.",
+      );
 
     setBusy(true);
     const { error: verifyError } = await supabase.auth.verifyOtp({
@@ -111,12 +116,21 @@ function LawyerApplicationPage() {
 
   return (
     <AuthLayout
+      eyebrow={
+        step === "email"
+          ? "Step 1 of 3 · Verify Email"
+          : step === "code"
+            ? "Step 2 of 3 · 8-Digit Code"
+            : step === "application"
+              ? "Step 3 of 3 · Application Details"
+              : "Application Received"
+      }
       title={step === "submitted" ? "Application Submitted" : "Lawyer Application"}
       subtitle={
         step === "email"
-          ? "Verify any email address before submitting an application. Verification does not grant firm access."
+          ? "Verify your email address with an 8-digit code before submitting your application."
           : step === "code"
-            ? `Enter the latest code sent to ${email}.`
+            ? `Enter the 8-digit verification code sent to ${email}.`
             : step === "submitted"
               ? "The firm administrator will review your application. No matter, document, or financial access is granted while it is pending."
               : "Provide your details for administrator review."
@@ -126,76 +140,125 @@ function LawyerApplicationPage() {
         <form onSubmit={requestCode} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="application-email">Email address</Label>
-            <Input
-              id="application-email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
+            <div className="relative">
+              <Mail
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                id="application-email"
+                type="email"
+                autoComplete="email"
+                placeholder="advocate@example.com"
+                className="h-11 pl-10"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </div>
           </div>
           {TURNSTILE_SITE_KEY && (
-            <Turnstile
-              ref={turnstileRef}
-              siteKey={TURNSTILE_SITE_KEY}
-              onSuccess={setCaptchaToken}
-              onExpire={() => setCaptchaToken(null)}
-              onError={() => {
-                setCaptchaToken(null);
-                setError("Security verification failed to load. Refresh the page and try again.");
-              }}
-              options={{ theme: "auto", action: "lawyer-application" }}
-            />
+            <div className="flex justify-center pt-1">
+              <Turnstile
+                ref={turnstileRef}
+                siteKey={TURNSTILE_SITE_KEY}
+                onSuccess={setCaptchaToken}
+                onExpire={() => setCaptchaToken(null)}
+                onError={() => {
+                  setCaptchaToken(null);
+                  setError("Security verification failed to load. Refresh the page and try again.");
+                }}
+                options={{ theme: "auto", action: "lawyer-application" }}
+              />
+            </div>
           )}
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
           <Button
             type="submit"
-            className="w-full"
+            className="h-11 w-full gap-2"
             disabled={busy || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}
           >
-            {busy ? "Sending code…" : "Verify email"}
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Sending code…
+              </>
+            ) : (
+              <>
+                Send 8-digit verification code <ArrowRight className="h-4 w-4" />
+              </>
+            )}
           </Button>
+          <div className="border-t pt-4 text-center text-sm text-muted-foreground">
+            Already have an active firm account?{" "}
+            <Link to="/auth" className="font-medium text-primary hover:underline">
+              Staff sign in
+            </Link>
+          </div>
         </form>
       ) : step === "code" ? (
-        <form onSubmit={verifyEmail} className="space-y-4">
-          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-            <MailCheck className="h-4 w-4 shrink-0 text-primary" />
-            <span className="truncate">Code sent to {email}</span>
+        <form onSubmit={verifyEmail} className="space-y-5">
+          <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <MailCheck className="h-4 w-4 shrink-0 text-[#c8a45c]" />
+              <span className="truncate font-medium text-foreground">{email}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setError(null);
+              }}
+              className="shrink-0 font-medium text-primary hover:underline"
+            >
+              Change
+            </button>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="application-code">Email verification code</Label>
-            <Input
+          <div className="space-y-2">
+            <Label htmlFor="application-code">8-digit email verification code</Label>
+            <OtpCodeInput
               id="application-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={8}
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
-              required
+              onChange={setCode}
+              length={8}
+              disabled={busy}
+              autoFocus
             />
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" className="w-full" disabled={busy || code.length < 6}>
-            {busy ? "Verifying…" : "Verify and continue"}
+          {error && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+          <Button type="submit" className="h-11 w-full gap-2" disabled={busy || code.length < 6}>
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
+              </>
+            ) : (
+              <>
+                Verify &amp; continue <ArrowRight className="h-4 w-4" />
+              </>
+            )}
           </Button>
-          <button
-            type="button"
-            className="w-full text-sm text-muted-foreground hover:underline"
-            onClick={() => setStep("email")}
-          >
-            Use a different email address
-          </button>
         </form>
       ) : step === "application" ? (
         <form onSubmit={apply} className="space-y-4">
-          <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-            Verified email: {email}
+          <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span className="truncate">Verified email: {email}</span>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="applicant-name">Full name</Label>
             <Input
               id="applicant-name"
+              placeholder="e.g., Jane Mwangi"
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
               maxLength={120}
@@ -203,10 +266,11 @@ function LawyerApplicationPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="applicant-phone">Phone (optional)</Label>
+            <Label htmlFor="applicant-phone">Phone number (optional)</Label>
             <Input
               id="applicant-phone"
               type="tel"
+              placeholder="+254 712 345 678"
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
               maxLength={40}
@@ -216,7 +280,8 @@ function LawyerApplicationPage() {
             <Label htmlFor="application-statement">Application statement</Label>
             <textarea
               id="application-statement"
-              className="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
+              placeholder="Briefly outline your LSK admission details, practice areas, and experience…"
+              className="min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               value={statement}
               onChange={(event) => setStatement(event.target.value)}
               minLength={20}
@@ -224,10 +289,15 @@ function LawyerApplicationPage() {
               required
             />
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
           <Button
             type="submit"
-            className="w-full"
+            className="h-11 w-full"
             disabled={busy || fullName.trim().length < 2 || statement.trim().length < 20}
           >
             {busy ? "Submitting…" : "Submit for administrator review"}
@@ -235,9 +305,12 @@ function LawyerApplicationPage() {
         </form>
       ) : (
         <div className="space-y-4 text-sm">
-          <p>Access remains blocked until an administrator approves the application.</p>
+          <div className="flex items-start gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-foreground">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <p>Access remains blocked until an administrator approves the application.</p>
+          </div>
           {notified === false && (
-            <p className="text-amber-700">
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-300">
               The application is recorded, but administrator email notification is unavailable; the
               firm should check the pending-application list.
             </p>

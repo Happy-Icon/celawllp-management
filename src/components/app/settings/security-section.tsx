@@ -190,7 +190,7 @@ export function SecuritySection() {
             <KeyRound className="h-3.5 w-3.5 text-emerald-600" /> Sign-In Method
           </div>
           <p className="mt-1.5 text-sm font-semibold text-foreground">Email OTP + Turnstile</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Passwordless 6-digit verification</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Passwordless 8-digit verification</p>
         </div>
 
         <div className="rounded-xl border bg-card p-4 shadow-card">
@@ -404,7 +404,7 @@ export function SecuritySection() {
         <div>
           <p className="font-medium text-foreground">Passwordless Email-Code Authentication</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Your account signs in using single-use 6-digit verification codes delivered to your
+            Your account signs in using single-use 8-digit verification codes delivered to your
             registered inbox and protected by Cloudflare Turnstile. No password is stored or
             required.
           </p>
