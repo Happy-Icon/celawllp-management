@@ -138,8 +138,14 @@ function RootComponent() {
 
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
-      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
-      else queryClient.clear();
+      if (event === "SIGNED_IN") {
+        queryClient.removeQueries({ queryKey: ["current-user"] });
+        queryClient.invalidateQueries();
+      } else if (event === "USER_UPDATED") {
+        queryClient.invalidateQueries();
+      } else {
+        queryClient.clear();
+      }
     });
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);

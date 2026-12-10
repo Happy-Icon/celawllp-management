@@ -1,4 +1,5 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { toast } from "sonner";
@@ -35,6 +36,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const turnstileRef = useRef<TurnstileInstance | null>(null);
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
@@ -108,8 +110,11 @@ function AuthPage() {
       return setError(verifyErr.message);
     }
 
+    queryClient.removeQueries({ queryKey: ["current-user"] });
     toast.success("Signed in");
-    navigate({ to: "/dashboard", replace: true });
+    const targetRoute =
+      import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? "/workspace" : "/dashboard";
+    navigate({ to: targetRoute, replace: true });
   }
 
   return (

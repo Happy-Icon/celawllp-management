@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -190,44 +191,73 @@ export function AppShell() {
   const currentWorkspaceCategory = searchParams.get("category") || "all";
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data: me, isLoading: isLoadingUser, error: userError } = useCurrentUser();
+  const [signingOut, setSigningOut] = useState(false);
+  const {
+    data: me,
+    isLoading: isLoadingUser,
+    isFetching: isFetchingUser,
+    error: userError,
+    refetch: refetchUser,
+  } = useCurrentUser();
   const mediatedWorkspace = import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true";
   const isAdmin = Boolean(me?.isAdmin);
   const isLawyer = !isAdmin && Boolean(me?.roles.includes("advocate"));
   const mediatedGroups = getMediatedNavGroups(isAdmin, isLawyer);
 
-  if (isLoadingUser) {
+  useEffect(() => {
+    if (!signingOut && !isLoadingUser && !isFetchingUser && !userError && !me) {
+      void navigate({ to: "/auth", replace: true });
+    }
+  }, [signingOut, isLoadingUser, isFetchingUser, userError, me, navigate]);
+
+  async function signOut() {
+    setSigningOut(true);
+    await qc.cancelQueries();
+    await supabase.auth.signOut();
+    qc.clear();
+    await navigate({ to: "/auth", replace: true });
+  }
+
+  if (signingOut || isLoadingUser || (!me && isFetchingUser) || (!me && !userError)) {
+    const loadingLabel = signingOut
+      ? "Signing out…"
+      : !me && !userError && !isLoadingUser && !isFetchingUser
+        ? "Redirecting to sign in…"
+        : "Loading secure workspace…";
     return (
       <div className="flex min-h-screen w-full flex-col items-center justify-center bg-background px-6 text-center">
         <InfinityLoop className="h-14 w-14 text-primary" />
         <p className="mt-4 font-display text-lg font-semibold tracking-wider text-foreground">
           C <span className="text-[#c8a45c]">&amp;</span> E
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">Loading secure workspace…</p>
+        <p className="mt-1 text-sm text-muted-foreground">{loadingLabel}</p>
       </div>
     );
   }
 
   if (userError || !me) {
     return (
-      <div className="m-8 rounded-lg border bg-card p-8 text-center">
-        <h2 className="text-xl font-semibold">Secure workspace unavailable</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Protected identity could not be verified. No workspace data has been loaded.
-        </p>
+      <div className="flex min-h-screen items-center justify-center bg-background px-6">
+        <div className="w-full max-w-md rounded-xl border bg-card p-8 text-center shadow-card">
+          <h2 className="font-display text-xl font-semibold">Secure workspace unavailable</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Protected identity could not be verified. No workspace data has been loaded.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Button type="button" onClick={() => void refetchUser()}>
+              Try again
+            </Button>
+            <Button type="button" variant="outline" onClick={signOut}>
+              Sign out
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
 
   if (me.workspaceState === "mfa_required") {
     return <AdminMfaGate />;
-  }
-
-  async function signOut() {
-    await qc.cancelQueries();
-    qc.clear();
-    await supabase.auth.signOut();
-    navigate({ to: "/auth", replace: true });
   }
 
   return (

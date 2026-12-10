@@ -76,6 +76,7 @@ export function useCurrentUser() {
         firmMfaRequired,
       };
     },
+    retry: 1,
     staleTime: 60_000,
   });
 }
