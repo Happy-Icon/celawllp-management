@@ -3,6 +3,9 @@ import { parseManagementDatabaseUrl } from "@/lib/management-db-config.mjs";
 import type { WorkspaceIdentityRow } from "@/lib/workspace-identity";
 
 let database: ReturnType<typeof postgres> | undefined;
+let roleVerifiedForEnv: "local" | "production" | "staging" | null = null;
+let roleVerifiedAt = 0;
+const ROLE_VERIFY_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function resolvePostgresSsl(validated: {
   environment: string;
@@ -50,9 +53,10 @@ function managementDatabase(): {
   if (!database) {
     database = postgres(validated.connectionString, {
       ssl: resolvePostgresSsl(validated),
-      connect_timeout: 5,
-      idle_timeout: 10,
-      max: 2,
+      connect_timeout: 10,
+      idle_timeout: 5,
+      max_lifetime: 60,
+      max: 1,
       prepare: false,
     });
   }
@@ -75,6 +79,13 @@ async function assertRestrictedDatabaseRole(
   sql: ReturnType<typeof postgres>,
   environment: "local" | "production" | "staging",
 ): Promise<void> {
+  if (
+    roleVerifiedForEnv === environment &&
+    Date.now() - roleVerifiedAt < ROLE_VERIFY_CACHE_TTL_MS
+  ) {
+    return;
+  }
+
   const expectedRole =
     environment === "local"
       ? "management_local_login"
@@ -136,6 +147,8 @@ async function assertRestrictedDatabaseRole(
     role.owner_bypasses_rls ||
     role.owner_can_login
   ) {
+    roleVerifiedForEnv = null;
+    roleVerifiedAt = 0;
     const error = new Error(
       "Restricted management database role configuration failed verification.",
     ) as Error & { code?: string; diagnostic?: Record<string, unknown> };
@@ -158,6 +171,9 @@ async function assertRestrictedDatabaseRole(
     };
     throw error;
   }
+
+  roleVerifiedForEnv = environment;
+  roleVerifiedAt = Date.now();
 }
 
 export async function readWorkspaceIdentity(actorId: string): Promise<WorkspaceIdentityRow | null> {
