@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarConflictBanner } from "@/components/app/calendar-conflict-banner";
+import { LoadingState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDateTime, toNairobiIso } from "@/lib/format";
@@ -363,7 +364,9 @@ export function CourtDiaryPanel({
         </div>
       )}
 
-      {viewMode === "calendar" ? (
+      {diaryQuery.isLoading ? (
+        <LoadingState label="Loading court diary…" />
+      ) : viewMode === "calendar" ? (
         <div className="space-y-3 rounded-lg border bg-card p-4">
           <div className="flex items-center justify-between">
             <Button
@@ -567,6 +570,9 @@ export function CourtDiaryPanel({
               {historyAttendanceId === row.attendance_id && (
                 <div className="mt-4 space-y-2 border-t pt-3 text-xs">
                   <p className="font-semibold">Dated Attendance History</p>
+                  {historyQuery.isLoading && (
+                    <LoadingState label="Loading attendance history…" compact />
+                  )}
                   {(historyQuery.data ?? []).map((entry) => (
                     <div key={entry.id} className="rounded border p-2.5">
                       <div className="flex flex-wrap justify-between gap-2 font-medium">
@@ -613,6 +619,9 @@ export function CourtDiaryPanel({
             </p>
           </div>
           <div className="space-y-2">
+            {feeTasksQuery.isLoading && (
+              <LoadingState label="Loading attendance fee tasks…" compact />
+            )}
             {(feeTasksQuery.data ?? []).map((task) => (
               <div
                 key={task.attendance_id}

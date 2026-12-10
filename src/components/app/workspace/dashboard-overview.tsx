@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { formatDateTime, formatKsh } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/app/states";
 import type { WorkspaceCategoryFilter } from "@/lib/workspace-navigation";
 import { readWorkspaceDashboard } from "@/server/modules/file-register.functions";
 
@@ -28,8 +29,8 @@ export function DashboardOverview({
 
   if (dashboardQuery.isLoading) {
     return (
-      <div className="no-print rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-        Loading operational summary…
+      <div className="no-print rounded-lg border bg-card">
+        <LoadingState label="Loading operational summary…" />
       </div>
     );
   }

@@ -2,10 +2,11 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, CalendarCheck, Loader2 } from "lucide-react";
+import { AlertCircle, CalendarCheck } from "lucide-react";
 import { toast } from "sonner";
 import { completeGoogleCalendarAuth } from "@/lib/google-calendar.functions";
 import { GOOGLE_CALENDAR_SYNC_ENABLED } from "@/lib/google-calendar-config";
+import { LoadingState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/google-calendar-callback")({
@@ -103,12 +104,10 @@ function GoogleCalendarCallbackPage() {
             </Button>
           </>
         ) : (
-          <div className="flex items-center gap-3 rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin text-primary" />
-            <span>
-              Setting up your &ldquo;C &amp; E Law Diary&rdquo; calendar and syncing upcoming dates…
-            </span>
-          </div>
+          <LoadingState
+            label='Setting up your "C & E Law Diary" calendar and syncing upcoming dates…'
+            compact
+          />
         )}
       </div>
     </div>

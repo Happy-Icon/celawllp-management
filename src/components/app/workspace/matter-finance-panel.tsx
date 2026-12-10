@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LoadingState } from "@/components/app/states";
 import { formatDate, formatDateTime, formatKsh } from "@/lib/format";
 import type { MatterDocumentRow } from "@/server/management-db.server";
 import { listAttendanceFeeTasks } from "@/server/modules/court-diary.functions";
@@ -243,7 +244,7 @@ export function MatterFinancePanel({
   }
 
   if (statementQuery.isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading file financial ledger…</p>;
+    return <LoadingState label="Loading file financial ledger…" />;
   }
 
   if (statementQuery.isError || !statementQuery.data) {

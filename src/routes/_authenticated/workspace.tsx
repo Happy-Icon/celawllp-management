@@ -7,6 +7,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LoadingState } from "@/components/app/states";
 import { CourtDiaryPanel } from "@/components/app/workspace/court-diary-panel";
 import { DashboardOverview } from "@/components/app/workspace/dashboard-overview";
 import { FileDetailPanel } from "@/components/app/workspace/file-detail-panel";
@@ -488,7 +489,7 @@ function WorkspacePage() {
           </div>
 
           {pendingAccessQuery.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading pending invitations…</p>
+            <LoadingState label="Loading pending invitations…" compact />
           ) : pendingAccessItems.length === 0 ? (
             <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground">
               No pending secretary invitations or revocation requests.
@@ -696,7 +697,7 @@ function WorkspacePage() {
           )}
 
           {clients.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading authorized clients…</p>
+            <LoadingState label="Loading authorized clients…" />
           ) : (
             <div className="overflow-x-auto rounded-lg border bg-card">
               <table className="w-full text-left text-sm">
@@ -765,7 +766,7 @@ function WorkspacePage() {
             </div>
 
             {matters.isLoading ? (
-              <p className="text-sm text-muted-foreground">Loading financial files…</p>
+              <LoadingState label="Loading financial files…" />
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full text-left text-sm">
@@ -1007,7 +1008,7 @@ function WorkspacePage() {
           )}
 
           {matters.isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading authorized files…</p>
+            <LoadingState label="Loading authorized files…" />
           ) : (
             <div className="overflow-x-auto rounded-lg border bg-card">
               <table className="w-full text-left text-sm">
@@ -1110,7 +1111,7 @@ function WorkspacePage() {
               </Button>
             </div>
             {matters.isLoading ? (
-              <p className="text-sm text-muted-foreground">Loading files…</p>
+              <LoadingState label="Loading files…" />
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full text-left text-sm">

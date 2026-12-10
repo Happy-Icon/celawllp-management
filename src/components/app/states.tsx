@@ -23,10 +23,22 @@ export function PageHeader({
   );
 }
 
-export function LoadingState({ label = "Loading…" }: { label?: string }) {
+export function LoadingState({
+  label = "Loading…",
+  compact = false,
+}: {
+  label?: string;
+  compact?: boolean;
+}) {
   return (
-    <div className="flex min-h-[240px] w-full flex-col items-center justify-center gap-3 py-16 text-center text-sm text-muted-foreground">
-      <InfinityLoop className="h-10 w-10 text-primary" />
+    <div
+      className={
+        compact
+          ? "flex w-full flex-col items-center justify-center gap-2 py-6 text-center text-xs text-muted-foreground"
+          : "flex min-h-[220px] w-full flex-col items-center justify-center gap-3 py-14 text-center text-sm text-muted-foreground"
+      }
+    >
+      <InfinityLoop className={compact ? "h-8 w-8 text-primary" : "h-10 w-10 text-primary"} />
       <span>{label}</span>
     </div>
   );

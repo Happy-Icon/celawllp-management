@@ -21,6 +21,7 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { errMsg } from "@/lib/queries";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { LoadingState } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -139,9 +140,7 @@ export function IntegrationsSection() {
 
         <CardContent className="space-y-4">
           {statusQ.isLoading ? (
-            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Checking calendar connection…
-            </div>
+            <LoadingState label="Checking calendar connection…" compact />
           ) : !st?.configured ? (
             <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
               <div className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">

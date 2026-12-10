@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LoadingState } from "@/components/app/states";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 type SetupState = "loading" | "enroll" | "challenge" | "pending";
@@ -139,7 +140,7 @@ export function AdminMfaGate() {
       </p>
 
       {state === "loading" ? (
-        <p className="mt-5 text-sm text-muted-foreground">Checking authenticator status…</p>
+        <LoadingState label="Checking authenticator status…" compact />
       ) : state === "enroll" ? (
         <Button className="mt-5" disabled={busy} onClick={beginEnrollment}>
           {busy ? "Starting setup…" : "Set up authenticator"}

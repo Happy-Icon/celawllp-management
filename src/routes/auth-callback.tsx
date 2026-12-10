@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Loader2, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/app/auth-layout";
+import { LoadingState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/auth-callback")({
@@ -100,10 +101,7 @@ function AuthCallbackPage() {
           </Button>
         </div>
       ) : (
-        <div className="flex items-center gap-3 rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-          <span>Activating your session and redirecting to your dashboard…</span>
-        </div>
+        <LoadingState label="Activating your session and redirecting to your dashboard…" compact />
       )}
     </AuthLayout>
   );

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LoadingState } from "@/components/app/states";
 import { MatterFinancePanel } from "@/components/app/workspace/matter-finance-panel";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { MatterFileInput, MatterRegisterRow } from "@/server/management-db.server";
@@ -414,6 +415,7 @@ export function FileDetailPanel({
         </form>
 
         <div className="space-y-2">
+          {documentsQuery.isLoading && <LoadingState label="Loading file documents…" compact />}
           {documents.map((doc) => (
             <div
               key={doc.id}
@@ -492,6 +494,9 @@ export function FileDetailPanel({
         )}
 
         <div className="space-y-2">
+          {secretaryAccessQuery.isLoading && (
+            <LoadingState label="Loading secretary assignments…" compact />
+          )}
           {(secretaryAccessQuery.data ?? []).map((access) => (
             <div key={access.access_id} className="rounded-md border p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
