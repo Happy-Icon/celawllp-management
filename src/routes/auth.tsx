@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { toast } from "sonner";
-import { AlertCircle, ArrowRight, Loader2, Mail, MailCheck, RotateCcw } from "lucide-react";
+import { AlertCircle, ArrowRight, Mail, MailCheck, RotateCcw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/app/auth-layout";
 import { OtpCodeInput } from "@/components/app/otp-code-input";
@@ -184,12 +184,11 @@ function AuthPage() {
           <Button
             type="submit"
             className="h-11 w-full gap-2"
-            disabled={busy || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}
+            loading={busy}
+            disabled={Boolean(TURNSTILE_SITE_KEY) && !captchaToken}
           >
             {busy ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Sending code…
-              </>
+              "Sending code…"
             ) : (
               <>
                 Send 8-digit sign-in code <ArrowRight className="h-4 w-4" />
@@ -245,11 +244,14 @@ function AuthPage() {
             </div>
           )}
 
-          <Button type="submit" className="h-11 w-full gap-2" disabled={busy || code.length < 6}>
+          <Button
+            type="submit"
+            className="h-11 w-full gap-2"
+            loading={busy}
+            disabled={code.length < 6}
+          >
             {busy ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
-              </>
+              "Verifying…"
             ) : (
               <>
                 Verify &amp; Sign in <ArrowRight className="h-4 w-4" />

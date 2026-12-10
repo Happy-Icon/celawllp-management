@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Loader2,
   RefreshCw,
   Unlink,
 } from "lucide-react";
@@ -239,13 +238,11 @@ export function IntegrationsSection() {
               </ul>
               <Button
                 type="button"
-                disabled={connectMut.isPending}
+                loading={connectMut.isPending}
                 onClick={() => connectMut.mutate()}
               >
                 {connectMut.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Redirecting to Google…
-                  </>
+                  "Redirecting to Google…"
                 ) : (
                   <>
                     <Calendar className="h-4 w-4" /> Connect Google Calendar
@@ -262,10 +259,10 @@ export function IntegrationsSection() {
               type="button"
               variant="outline"
               size="sm"
-              disabled={syncMut.isPending}
+              loading={syncMut.isPending}
               onClick={() => syncMut.mutate()}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncMut.isPending ? "animate-spin" : ""}`} />
+              {!syncMut.isPending && <RefreshCw className="h-3.5 w-3.5" />}
               {syncMut.isPending ? "Syncing…" : "Sync upcoming now"}
             </Button>
 

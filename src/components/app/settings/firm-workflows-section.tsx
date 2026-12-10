@@ -124,8 +124,8 @@ export function FirmWorkflowsSection() {
             </Field>
           </CardContent>
           <CardFooter className="flex justify-end border-t bg-muted/20 px-6 py-3.5">
-            <Button type="submit" size="sm" disabled={saveFirmSettings.isPending}>
-              <Save className="h-3.5 w-3.5" />
+            <Button type="submit" size="sm" loading={saveFirmSettings.isPending}>
+              {!saveFirmSettings.isPending && <Save className="h-3.5 w-3.5" />}
               {saveFirmSettings.isPending ? "Saving…" : "Save firm configuration"}
             </Button>
           </CardFooter>
@@ -389,7 +389,7 @@ function PracticeWorkflowsCard() {
                   type="submit"
                   size="sm"
                   className="w-full"
-                  disabled={saveCategoryMut.isPending}
+                  loading={saveCategoryMut.isPending}
                 >
                   {saveCategoryMut.isPending ? "Saving…" : "Save Practice Category"}
                 </Button>
@@ -508,12 +508,7 @@ function PracticeWorkflowsCard() {
                     placeholder="Order (e.g. 19)"
                   />
                 </Field>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="w-full"
-                  disabled={saveStageMut.isPending}
-                >
+                <Button type="submit" size="sm" className="w-full" loading={saveStageMut.isPending}>
                   {saveStageMut.isPending ? "Saving…" : "Save Stage Step"}
                 </Button>
               </form>
@@ -616,7 +611,7 @@ function PracticeWorkflowsCard() {
                   type="submit"
                   size="sm"
                   className="w-full"
-                  disabled={savePurposeMut.isPending}
+                  loading={savePurposeMut.isPending}
                 >
                   {savePurposeMut.isPending ? "Saving…" : "Save Payment Purpose"}
                 </Button>

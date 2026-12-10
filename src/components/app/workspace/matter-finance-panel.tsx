@@ -601,7 +601,7 @@ export function MatterFinancePanel({
           </select>
         )}
         <div className="md:col-span-2">
-          <Button type="submit" size="sm" variant="outline" disabled={agreementMutation.isPending}>
+          <Button type="submit" size="sm" variant="outline" loading={agreementMutation.isPending}>
             {agreementMutation.isPending ? "Saving…" : "Record Billed / Agreed Fee"}
           </Button>
         </div>
@@ -788,7 +788,7 @@ export function MatterFinancePanel({
           </select>
 
           <div className="md:col-span-2">
-            <Button type="submit" disabled={postMutation.isPending}>
+            <Button type="submit" loading={postMutation.isPending}>
               {postMutation.isPending ? "Recording…" : "Record Entry"}
             </Button>
           </div>

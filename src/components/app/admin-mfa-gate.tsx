@@ -142,7 +142,7 @@ export function AdminMfaGate() {
       {state === "loading" ? (
         <LoadingState label="Checking authenticator status…" compact />
       ) : state === "enroll" ? (
-        <Button className="mt-5" disabled={busy} onClick={beginEnrollment}>
+        <Button className="mt-5" loading={busy} onClick={beginEnrollment}>
           {busy ? "Starting setup…" : "Set up authenticator"}
         </Button>
       ) : (
@@ -178,7 +178,7 @@ export function AdminMfaGate() {
           </label>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || code.length < 6}>
+            <Button type="submit" loading={busy} disabled={code.length < 6}>
               {busy ? "Verifying…" : "Verify and continue"}
             </Button>
             {state === "pending" && !qrCode && (

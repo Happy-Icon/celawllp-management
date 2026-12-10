@@ -351,7 +351,7 @@ export function CourtDiaryPanel({
             />
           )}
           <div className="md:col-span-2">
-            <Button type="submit" disabled={!matterId || scheduleMutation.isPending}>
+            <Button type="submit" loading={scheduleMutation.isPending} disabled={!matterId}>
               {scheduleMutation.isPending ? "Scheduling…" : "Save Court Date"}
             </Button>
           </div>
@@ -560,7 +560,7 @@ export function CourtDiaryPanel({
                     placeholder="Brief attendance notes (required)"
                   />
                   <div className="md:col-span-2">
-                    <Button type="submit" size="sm" disabled={attendanceMutation.isPending}>
+                    <Button type="submit" size="sm" loading={attendanceMutation.isPending}>
                       {attendanceMutation.isPending ? "Recording…" : "Submit Attendance Update"}
                     </Button>
                   </div>

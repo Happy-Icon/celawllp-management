@@ -691,7 +691,9 @@ function WorkspacePage() {
                 placeholder="Email (optional)"
               />
               <div className="md:col-span-2">
-                <Button disabled={clientMutation.isPending}>Save Client</Button>
+                <Button loading={clientMutation.isPending}>
+                  {clientMutation.isPending ? "Saving…" : "Save Client"}
+                </Button>
               </div>
             </form>
           )}
@@ -1000,8 +1002,11 @@ function WorkspacePage() {
                 </select>
               )}
               <div className="md:col-span-2">
-                <Button disabled={!canOpenMatter || !selectedClient || matterMutation.isPending}>
-                  Open File
+                <Button
+                  loading={matterMutation.isPending}
+                  disabled={!canOpenMatter || !selectedClient}
+                >
+                  {matterMutation.isPending ? "Opening…" : "Open File"}
                 </Button>
               </div>
             </form>

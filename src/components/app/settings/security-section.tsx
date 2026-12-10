@@ -307,7 +307,7 @@ export function SecuritySection() {
                       placeholder="000000"
                       required
                     />
-                    <Button type="submit" disabled={busy || code.length < 6}>
+                    <Button type="submit" loading={busy} disabled={code.length < 6}>
                       {busy ? "Verifying…" : "Verify & Enable MFA"}
                     </Button>
                     <Button
@@ -330,13 +330,13 @@ export function SecuritySection() {
           ) : (
             <div className="flex flex-wrap items-center gap-2.5">
               {!personalMfaEnabled && !hasVerifiedFactor && (
-                <Button type="button" disabled={busy} onClick={startTotpSetup}>
-                  <Smartphone className="h-4 w-4" />
+                <Button type="button" loading={busy} onClick={startTotpSetup}>
+                  {!busy && <Smartphone className="h-4 w-4" />}
                   {busy ? "Starting setup…" : "Enable Authenticator App"}
                 </Button>
               )}
               {!personalMfaEnabled && hasVerifiedFactor && (
-                <Button type="button" disabled={busy} onClick={enableWithExistingFactor}>
+                <Button type="button" loading={busy} onClick={enableWithExistingFactor}>
                   {busy ? "Saving…" : "Enable Personal MFA"}
                 </Button>
               )}
@@ -344,7 +344,8 @@ export function SecuritySection() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={busy || firmMfaRequired}
+                  loading={busy}
+                  disabled={firmMfaRequired}
                   onClick={disablePersonalMfa}
                 >
                   {busy ? "Updating…" : "Disable Authenticator App"}

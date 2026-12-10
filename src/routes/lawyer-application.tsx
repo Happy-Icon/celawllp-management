@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Mail, MailCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2, Mail, MailCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/app/auth-layout";
 import { OtpCodeInput } from "@/components/app/otp-code-input";
@@ -181,12 +181,11 @@ function LawyerApplicationPage() {
           <Button
             type="submit"
             className="h-11 w-full gap-2"
-            disabled={busy || (Boolean(TURNSTILE_SITE_KEY) && !captchaToken)}
+            loading={busy}
+            disabled={Boolean(TURNSTILE_SITE_KEY) && !captchaToken}
           >
             {busy ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Sending code…
-              </>
+              "Sending code…"
             ) : (
               <>
                 Send 8-digit verification code <ArrowRight className="h-4 w-4" />
@@ -236,11 +235,14 @@ function LawyerApplicationPage() {
               <span>{error}</span>
             </div>
           )}
-          <Button type="submit" className="h-11 w-full gap-2" disabled={busy || code.length < 6}>
+          <Button
+            type="submit"
+            className="h-11 w-full gap-2"
+            loading={busy}
+            disabled={code.length < 6}
+          >
             {busy ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> Verifying…
-              </>
+              "Verifying…"
             ) : (
               <>
                 Verify &amp; continue <ArrowRight className="h-4 w-4" />
@@ -298,7 +300,8 @@ function LawyerApplicationPage() {
           <Button
             type="submit"
             className="h-11 w-full"
-            disabled={busy || fullName.trim().length < 2 || statement.trim().length < 20}
+            loading={busy}
+            disabled={fullName.trim().length < 2 || statement.trim().length < 20}
           >
             {busy ? "Submitting…" : "Submit for administrator review"}
           </Button>

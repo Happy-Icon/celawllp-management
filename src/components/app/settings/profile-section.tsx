@@ -237,8 +237,8 @@ export function ProfileSection() {
                   <RotateCcw className="h-3.5 w-3.5" /> Reset
                 </Button>
               )}
-              <Button type="submit" size="sm" disabled={busy || !isDirty}>
-                <Save className="h-3.5 w-3.5" /> {busy ? "Saving…" : "Save profile"}
+              <Button type="submit" size="sm" loading={busy} disabled={!isDirty}>
+                {!busy && <Save className="h-3.5 w-3.5" />} {busy ? "Saving…" : "Save profile"}
               </Button>
             </div>
           </CardFooter>

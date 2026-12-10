@@ -347,7 +347,7 @@ export function FileDetailPanel({
                 placeholder="Stage update description"
               />
               <div className="md:col-span-2">
-                <Button type="submit" size="sm" disabled={advanceMutation.isPending}>
+                <Button type="submit" size="sm" loading={advanceMutation.isPending}>
                   {advanceMutation.isPending ? "Saving…" : "Advance Stage"}
                 </Button>
               </div>
@@ -408,8 +408,8 @@ export function FileDetailPanel({
             className="max-w-xs"
             onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
           />
-          <Button type="submit" size="sm" disabled={!uploadFile || uploadMutation.isPending}>
-            <FileUp className="h-4 w-4" />
+          <Button type="submit" size="sm" loading={uploadMutation.isPending} disabled={!uploadFile}>
+            {!uploadMutation.isPending && <FileUp className="h-4 w-4" />}
             {uploadMutation.isPending ? "Uploading…" : "Upload Document"}
           </Button>
         </form>
