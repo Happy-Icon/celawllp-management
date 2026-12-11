@@ -9,6 +9,7 @@ import { LoadingState } from "@/components/app/states";
 import { formatDate, formatDateTime, formatKsh } from "@/lib/format";
 import type { MatterDocumentRow } from "@/server/management-db.server";
 import { listAttendanceFeeTasks } from "@/server/modules/court-diary.functions";
+import { uploadMatterDocument } from "@/server/modules/file-register.functions";
 import {
   listPaymentPurposeCategories,
   postFinancialTransactionV2,
@@ -76,6 +77,7 @@ export function MatterFinancePanel({
   const [otherDescription, setOtherDescription] = useState("");
   const [reference, setReference] = useState("");
   const [evidenceDocumentId, setEvidenceDocumentId] = useState("");
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   const [billCategory, setBillCategory] = useState("Legal fees");
@@ -231,6 +233,32 @@ export function MatterFinancePanel({
       },
     });
   }
+
+  // The evidence control below is a *select of already-uploaded documents*,
+  // which is a dead end when a file has none yet. Uploading here (same
+  // server function and category as the file-detail upload) attaches the
+  // screenshot to the matter and selects it in one step.
+  const uploadEvidenceMutation = useMutation({
+    mutationFn: async () => {
+      if (!evidenceFile) throw new Error("Choose a screenshot or receipt file first.");
+      const formData = new FormData();
+      formData.set("matterId", matterId);
+      formData.set("category", "financial_evidence");
+      formData.set("file", evidenceFile);
+      return uploadMatterDocument({ data: formData });
+    },
+    onSuccess: async (uploaded) => {
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-matter-documents", matterId],
+      });
+      setEvidenceDocumentId(uploaded.id);
+      setEvidenceFile(null);
+      toast.success("M-Pesa screenshot uploaded and selected as evidence.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Evidence upload failed.");
+    },
+  });
 
   function submitVerification(postingId: string, outcome: "cleared" | "rejected") {
     verifyMutation.mutate({
@@ -768,24 +796,48 @@ export function MatterFinancePanel({
             </>
           )}
 
-          <select
-            aria-label="Supporting receipt document"
-            className="h-10 rounded-md border bg-background px-3 text-sm"
-            required={method === "mpesa"}
-            value={evidenceDocumentId}
-            onChange={(e) => setEvidenceDocumentId(e.target.value)}
-          >
-            <option value="">
-              {method === "mpesa"
-                ? "Select uploaded M-Pesa screenshot/receipt *"
-                : "Supporting receipt (optional)"}
-            </option>
-            {documents.map((doc) => (
-              <option key={doc.id} value={doc.id}>
-                {doc.name} ({doc.category})
+          <div className="space-y-2">
+            <select
+              aria-label="Supporting receipt document"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              required={method === "mpesa"}
+              value={evidenceDocumentId}
+              onChange={(e) => setEvidenceDocumentId(e.target.value)}
+            >
+              <option value="">
+                {method === "mpesa"
+                  ? "Select uploaded M-Pesa screenshot/receipt *"
+                  : "Supporting receipt (optional)"}
               </option>
-            ))}
-          </select>
+              {documents.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.name} ({doc.category})
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="file"
+                aria-label="Upload M-Pesa screenshot or receipt"
+                accept={method === "mpesa" ? ".png,.jpg,.jpeg,.webp" : ".pdf,.png,.jpg,.jpeg,.webp"}
+                className="max-w-xs"
+                onChange={(e) => {
+                  setEvidenceFile(e.target.files?.[0] ?? null);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                loading={uploadEvidenceMutation.isPending}
+                disabled={!evidenceFile}
+                onClick={() => uploadEvidenceMutation.mutate()}
+              >
+                {uploadEvidenceMutation.isPending ? "Uploading…" : "Upload screenshot"}
+              </Button>
+            </div>
+          </div>
 
           <div className="md:col-span-2">
             <Button type="submit" loading={postMutation.isPending}>
