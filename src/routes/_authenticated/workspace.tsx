@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Bell, Plus } from "lucide-react";
@@ -79,6 +79,11 @@ function WorkspacePage() {
   const tabAllowed = canRoleAccessWorkspaceTab(actorRole, activeTab);
 
   const [selectedMatterId, setSelectedMatterId] = useState<string | null>(null);
+  const [detailIntent, setDetailIntent] = useState<"overview" | "finance">("overview");
+  const [matterReturn, setMatterReturn] = useState<{
+    tab: WorkspaceTab;
+    category: WorkspaceCategoryFilter;
+  } | null>(null);
   const [financeMatterId, setFinanceMatterId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [lawyerFilter, setLawyerFilter] = useState("");
@@ -185,6 +190,26 @@ function WorkspacePage() {
           : { tab: nextTab },
     });
   }
+
+  function openMatter(id: string, intent: "overview" | "finance" = "overview") {
+    setDetailIntent(intent);
+    setMatterReturn({ tab: activeTab, category: activeCategory });
+    setSelectedMatterId(id);
+  }
+
+  function closeMatter() {
+    setSelectedMatterId(null);
+    setMatterReturn(null);
+    setDetailIntent("overview");
+  }
+
+  // A file opens as its own page inside the current menu; leaving that menu closes it.
+  useEffect(() => {
+    if (!selectedMatterId || !matterReturn) return;
+    if (activeTab !== matterReturn.tab || activeCategory !== matterReturn.category) {
+      closeMatter();
+    }
+  }, [activeTab, activeCategory, selectedMatterId, matterReturn]);
 
   function startNewFile(filter: WorkspaceCategoryFilter) {
     setCategoryCode(defaultCategoryCodeForFilter(filter));
@@ -331,7 +356,7 @@ function WorkspacePage() {
               value={lawyerFilter}
               onChange={(event) => {
                 setLawyerFilter(event.target.value);
-                setSelectedMatterId(null);
+                closeMatter();
               }}
             >
               <option value="">All firm files (Firm View)</option>
@@ -350,7 +375,7 @@ function WorkspacePage() {
         </div>
       </header>
 
-      {isAdmin && activeTab !== "approvals" && pendingAccessItems.length > 0 && (
+      {!selectedMatter && isAdmin && activeTab !== "approvals" && pendingAccessItems.length > 0 && (
         <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
           <div>
             <p className="font-semibold">
@@ -367,25 +392,33 @@ function WorkspacePage() {
         </section>
       )}
 
-      {isSecretary && activeTab !== "approvals" && pendingAccessItems.length > 0 && (
-        <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
-          <div>
-            <p className="font-semibold">
-              You have {pendingAccessItems.length} pending file invitation
-              {pendingAccessItems.length === 1 ? "" : "s"} awaiting Administrator approval
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Once an Administrator approves your assignment, the file and its court dates will
-              appear in Assigned Files and Court Diary.
-            </p>
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => selectTab("approvals")}>
-            View Pending Invitations
-          </Button>
-        </section>
-      )}
+      {!selectedMatter &&
+        isSecretary &&
+        activeTab !== "approvals" &&
+        pendingAccessItems.length > 0 && (
+          <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
+            <div>
+              <p className="font-semibold">
+                You have {pendingAccessItems.length} pending file invitation
+                {pendingAccessItems.length === 1 ? "" : "s"} awaiting Administrator approval
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Once an Administrator approves your assignment, the file and its court dates will
+                appear in Assigned Files and Court Diary.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => selectTab("approvals")}
+            >
+              View Pending Invitations
+            </Button>
+          </section>
+        )}
 
-      {unreadNotifications.length > 0 && (
+      {!selectedMatter && unreadNotifications.length > 0 && (
         <section className="no-print space-y-2 rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Bell className="h-4 w-4 text-primary" />
@@ -411,10 +444,7 @@ function WorkspacePage() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      setSelectedMatterId(item.matter_id);
-                      selectTab("files", "all");
-                    }}
+                    onClick={() => openMatter(item.matter_id)}
                   >
                     Open File
                   </Button>
@@ -433,27 +463,27 @@ function WorkspacePage() {
         </section>
       )}
 
-      {(clients.isError || matters.isError || lawyers.isError) && (
+      {!selectedMatter && (clients.isError || matters.isError || lawyers.isError) && (
         <div role="alert" className="no-print rounded-md border border-destructive/50 p-4 text-sm">
           Workspace data could not be verified. No legacy data path was used.
         </div>
       )}
 
-      {selectedMatter && (
+      {selectedMatter ? (
         <FileDetailPanel
+          key={`${selectedMatter.id}-${detailIntent}`}
           matter={selectedMatter}
+          initialTab={detailIntent}
           isAdmin={isAdmin}
           isLawyer={isLawyer}
           isSecretary={isSecretary}
           currentUserId={me?.user.id ?? ""}
-          onClose={() => setSelectedMatterId(null)}
+          onClose={closeMatter}
           onMatterUpdated={async () => {
             await queryClient.invalidateQueries({ queryKey: ["workspace-matters"] });
           }}
         />
-      )}
-
-      {!tabAllowed ? (
+      ) : !tabAllowed ? (
         <div className="no-print rounded-lg border bg-card p-8 text-center">
           <h2 className="text-xl font-semibold">Restricted operational scope</h2>
           <p className="mt-2 text-sm text-muted-foreground">
@@ -615,10 +645,8 @@ function WorkspacePage() {
           matters={allMatters}
           lawyerFilter={lawyerFilter}
           canAccessFinance={canRegister}
-          onInspectMatter={(id) => {
-            setSelectedMatterId(id);
-            selectTab("files", "all");
-          }}
+          onInspectMatter={(id) => openMatter(id)}
+          onOpenLedger={(id) => openMatter(id, "finance")}
         />
       ) : activeTab === "clients" ? (
         <section className="no-print space-y-5">
@@ -1068,7 +1096,7 @@ function WorkspacePage() {
                           size="sm"
                           variant={selectedMatterId === matter.id ? "default" : "outline"}
                           onClick={() =>
-                            setSelectedMatterId(selectedMatterId === matter.id ? null : matter.id)
+                            selectedMatterId === matter.id ? closeMatter() : openMatter(matter.id)
                           }
                         >
                           {selectedMatterId === matter.id ? "Hide File" : "Inspect File"}
@@ -1160,10 +1188,7 @@ function WorkspacePage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => {
-                              setSelectedMatterId(matter.id);
-                              selectTab("files", "all");
-                            }}
+                            onClick={() => openMatter(matter.id)}
                           >
                             Inspect File
                           </Button>

@@ -38,6 +38,7 @@ const GENERAL_CATEGORIES = [
 
 export function FileDetailPanel({
   matter,
+  initialTab = "overview",
   isAdmin,
   isLawyer,
   isSecretary,
@@ -46,6 +47,7 @@ export function FileDetailPanel({
   onMatterUpdated,
 }: {
   matter: MatterRegisterRow;
+  initialTab?: "overview" | "documents" | "stages" | "finance" | "access";
   isAdmin: boolean;
   isLawyer: boolean;
   isSecretary: boolean;
@@ -58,7 +60,7 @@ export function FileDetailPanel({
   const canManageStages = isAdmin || isLawyer;
   const canInviteSecretary = isAdmin || (isLawyer && matter.responsible_advocate === currentUserId);
 
-  const [detailTab, setDetailTab] = useState("overview");
+  const [detailTab, setDetailTab] = useState<string>(initialTab);
   const [newStage, setNewStage] = useState("");
   const [stageDescription, setStageDescription] = useState("");
   const [stageDocumentId, setStageDocumentId] = useState("");

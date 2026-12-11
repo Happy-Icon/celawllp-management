@@ -32,11 +32,13 @@ export function CourtDiaryPanel({
   lawyerFilter,
   canAccessFinance,
   onInspectMatter,
+  onOpenLedger,
 }: {
   matters: MatterRegisterRow[];
   lawyerFilter: string;
   canAccessFinance: boolean;
   onInspectMatter: (matterId: string) => void;
+  onOpenLedger?: (matterId: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -747,7 +749,7 @@ export function CourtDiaryPanel({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => onInspectMatter(task.matter_id)}
+                      onClick={() => (onOpenLedger ?? onInspectMatter)(task.matter_id)}
                     >
                       Open File Ledger
                     </Button>
