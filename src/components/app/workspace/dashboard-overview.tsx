@@ -45,90 +45,118 @@ export function DashboardOverview({
     const ind = data.indicators;
     return (
       <section className="no-print space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-          <StatCard label="Active Lawyers" value={String(ind.total_lawyers)} />
-          <StatCard
-            label="Active Matters"
-            value={String(ind.active_matters)}
-            onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
-          />
-          <StatCard
-            label="Civil Cases"
-            value={String(ind.civil_cases)}
-            onClick={onOpenFiles ? () => onOpenFiles("civil_litigation") : undefined}
-          />
-          <StatCard
-            label="Criminal Cases"
-            value={String(ind.criminal_cases)}
-            onClick={onOpenFiles ? () => onOpenFiles("criminal_litigation") : undefined}
-          />
-          <StatCard
-            label="Conveyancing Files"
-            value={String(ind.conveyancing_files)}
-            onClick={onOpenFiles ? () => onOpenFiles("conveyancing") : undefined}
-          />
-          <StatCard
-            label="Other Practice Files"
-            value={String(ind.other_matters)}
-            onClick={onOpenFiles ? () => onOpenFiles("other") : undefined}
-          />
-          <StatCard
-            label="Upcoming Court Dates"
-            value={String(ind.upcoming_court_appearances)}
-            onClick={onOpenDiary}
-          />
-          <StatCard
-            label="Files Needing Attention"
-            value={String(ind.matters_requiring_attention)}
-            onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
-          />
-          <StatCard
-            label="Closed / Concluded"
-            value={String(ind.closed_files)}
-            onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
-          />
-          <StatCard
-            label="Total Billed Fees"
-            value={formatKsh(ind.total_billed_fees)}
-            onClick={onOpenFinance}
-          />
-          <StatCard
-            label="Payments Received"
-            value={formatKsh(ind.total_payments_received)}
-            onClick={onOpenFinance}
-          />
-          <StatCard
-            label="Outstanding Balances"
-            value={formatKsh(ind.outstanding_balances)}
-            onClick={onOpenFinance}
-          />
-          <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">Pending Secretary Approvals</p>
-              <p className="mt-1 text-xl font-semibold">{ind.pending_secretary_approvals}</p>
+        <div className="space-y-4">
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Practice
+            </p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard label="Active Lawyers" value={String(ind.total_lawyers)} />
+              <StatCard
+                label="Active Matters"
+                value={String(ind.active_matters)}
+                onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
+              />
+              <StatCard
+                label="Civil Cases"
+                value={String(ind.civil_cases)}
+                onClick={onOpenFiles ? () => onOpenFiles("civil_litigation") : undefined}
+              />
+              <StatCard
+                label="Criminal Cases"
+                value={String(ind.criminal_cases)}
+                onClick={onOpenFiles ? () => onOpenFiles("criminal_litigation") : undefined}
+              />
+              <StatCard
+                label="Conveyancing Files"
+                value={String(ind.conveyancing_files)}
+                onClick={onOpenFiles ? () => onOpenFiles("conveyancing") : undefined}
+              />
+              <StatCard
+                label="Other Practice Files"
+                value={String(ind.other_matters)}
+                onClick={onOpenFiles ? () => onOpenFiles("other") : undefined}
+              />
+              <StatCard
+                label="Closed / Concluded"
+                value={String(ind.closed_files)}
+                onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
+              />
             </div>
-            {ind.pending_secretary_approvals > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2 h-7 text-xs"
-                onClick={onOpenApprovals}
-              >
-                Review Queue
-              </Button>
-            )}
           </div>
-          <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">Pending Lawyer Approvals</p>
-              <p className="mt-1 text-xl font-semibold">{ind.pending_lawyer_approvals}</p>
+
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Court &amp; Approvals
+            </p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                label="Upcoming Court Dates"
+                value={String(ind.upcoming_court_appearances)}
+                onClick={onOpenDiary}
+              />
+              <StatCard
+                label="Files Needing Attention"
+                value={String(ind.matters_requiring_attention)}
+                onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
+              />
+              <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground">Pending Secretary Approvals</p>
+                  <p className="mt-1 text-xl font-semibold tabular-nums">
+                    {ind.pending_secretary_approvals}
+                  </p>
+                </div>
+                {ind.pending_secretary_approvals > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 h-7 text-xs"
+                    onClick={onOpenApprovals}
+                  >
+                    Review Queue
+                  </Button>
+                )}
+              </div>
+              <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground">Pending Lawyer Approvals</p>
+                  <p className="mt-1 text-xl font-semibold tabular-nums">
+                    {ind.pending_lawyer_approvals}
+                  </p>
+                </div>
+                {ind.pending_lawyer_approvals > 0 && (
+                  <Button asChild variant="outline" size="sm" className="mt-2 h-7 text-xs">
+                    <Link to="/users">Review Users</Link>
+                  </Button>
+                )}
+              </div>
             </div>
-            {ind.pending_lawyer_approvals > 0 && (
-              <Button asChild variant="outline" size="sm" className="mt-2 h-7 text-xs">
-                <Link to="/users">Review Users</Link>
-              </Button>
-            )}
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              Finance
+            </p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <StatCard
+                label="Total Billed Fees"
+                value={formatKsh(ind.total_billed_fees)}
+                onClick={onOpenFinance}
+              />
+              <StatCard
+                label="Payments Received"
+                value={formatKsh(ind.total_payments_received)}
+                onClick={onOpenFinance}
+              />
+              <StatCard
+                label="Outstanding Balances"
+                value={formatKsh(ind.outstanding_balances)}
+                valueClassName="text-[#9A7B2D]"
+                onClick={onOpenFinance}
+              />
+            </div>
           </div>
         </div>
 
@@ -148,7 +176,7 @@ export function DashboardOverview({
             )}
           </div>
           <table className="w-full text-left text-xs">
-            <thead className="bg-muted/50">
+            <thead className="bg-muted/50 text-muted-foreground">
               <tr>
                 <th className="p-3">Lawyer</th>
                 <th className="p-3">Active Files</th>
@@ -163,12 +191,17 @@ export function DashboardOverview({
               {data.lawyers.map((lawyer) => {
                 const isSelected = selectedLawyerId === lawyer.lawyer_id;
                 return (
-                  <tr key={lawyer.lawyer_id} className="border-t">
+                  <tr
+                    key={lawyer.lawyer_id}
+                    className="border-t transition-colors hover:bg-muted/40"
+                  >
                     <td className="p-3 font-medium">{lawyer.lawyer_name}</td>
-                    <td className="p-3">{lawyer.total_active_files}</td>
-                    <td className="p-3">{lawyer.upcoming_court_appearances}</td>
-                    <td className="p-3">{lawyer.cases_concluded}</td>
-                    <td className="p-3 font-medium">{formatKsh(lawyer.outstanding_payments)}</td>
+                    <td className="p-3 tabular-nums">{lawyer.total_active_files}</td>
+                    <td className="p-3 tabular-nums">{lawyer.upcoming_court_appearances}</td>
+                    <td className="p-3 tabular-nums">{lawyer.cases_concluded}</td>
+                    <td className="p-3 font-medium tabular-nums">
+                      {formatKsh(lawyer.outstanding_payments)}
+                    </td>
                     <td className="p-3 text-muted-foreground">
                       {lawyer.recent_activity_at
                         ? formatDateTime(lawyer.recent_activity_at)
@@ -228,6 +261,7 @@ export function DashboardOverview({
         <StatCard
           label="Outstanding Balance"
           value={formatKsh(ind.outstanding_balances)}
+          valueClassName="text-[#9A7B2D]"
           onClick={onOpenFinance}
         />
         <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
@@ -303,10 +337,12 @@ export function DashboardOverview({
 function StatCard({
   label,
   value,
+  valueClassName,
   onClick,
 }: {
   label: string;
   value: string;
+  valueClassName?: string;
   onClick?: () => void;
 }) {
   if (onClick) {
@@ -317,14 +353,14 @@ function StatCard({
         className="rounded-lg border bg-card p-3.5 text-left text-sm transition-colors hover:border-primary/50 hover:bg-muted/40"
       >
         <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="mt-1 text-xl font-semibold">{value}</p>
+        <p className={`mt-1 text-xl font-semibold tabular-nums ${valueClassName ?? ""}`}>{value}</p>
       </button>
     );
   }
   return (
     <div className="rounded-lg border bg-card p-3.5 text-sm">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-xl font-semibold">{value}</p>
+      <p className={`mt-1 text-xl font-semibold tabular-nums ${valueClassName ?? ""}`}>{value}</p>
     </div>
   );
 }

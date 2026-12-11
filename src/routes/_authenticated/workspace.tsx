@@ -703,7 +703,7 @@ function WorkspacePage() {
           ) : (
             <div className="overflow-x-auto rounded-lg border bg-card">
               <table className="w-full text-left text-sm">
-                <thead className="bg-muted/50">
+                <thead className="bg-muted/50 text-muted-foreground">
                   <tr>
                     <th className="p-3">Client No.</th>
                     <th className="p-3">Full Name / Company</th>
@@ -715,7 +715,7 @@ function WorkspacePage() {
                 </thead>
                 <tbody>
                   {(clients.data ?? []).map((client) => (
-                    <tr key={client.id} className="border-t">
+                    <tr key={client.id} className="border-t transition-colors hover:bg-muted/40">
                       <td className="p-3 font-medium">{client.client_number}</td>
                       <td className="p-3">{client.full_name}</td>
                       <td className="p-3 capitalize">{client.client_type}</td>
@@ -772,7 +772,7 @@ function WorkspacePage() {
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/50">
+                  <thead className="bg-muted/50 text-muted-foreground">
                     <tr>
                       <th className="p-3">Internal File</th>
                       <th className="p-3">Matter &amp; Client</th>
@@ -786,7 +786,10 @@ function WorkspacePage() {
                     {allMatters.map((matter) => {
                       const isSelected = activeFinanceMatter?.id === matter.id;
                       return (
-                        <tr key={matter.id} className="border-t">
+                        <tr
+                          key={matter.id}
+                          className="border-t transition-colors hover:bg-muted/40"
+                        >
                           <td className="p-3 font-medium">{matter.matter_number}</td>
                           <td className="p-3">
                             <div className="font-medium">{matter.title}</div>
@@ -1017,7 +1020,7 @@ function WorkspacePage() {
           ) : (
             <div className="overflow-x-auto rounded-lg border bg-card">
               <table className="w-full text-left text-sm">
-                <thead className="bg-muted/50">
+                <thead className="bg-muted/50 text-muted-foreground">
                   <tr>
                     <th className="p-3">Internal File</th>
                     <th className="p-3">Court Number</th>
@@ -1030,7 +1033,7 @@ function WorkspacePage() {
                 </thead>
                 <tbody>
                   {filteredMatters.map((matter) => (
-                    <tr key={matter.id} className="border-t">
+                    <tr key={matter.id} className="border-t transition-colors hover:bg-muted/40">
                       <td className="p-3 font-medium">{matter.matter_number}</td>
                       <td className="p-3">{matter.external_case_number ?? "—"}</td>
                       <td className="p-3">{matter.client_name}</td>
@@ -1120,7 +1123,7 @@ function WorkspacePage() {
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/50">
+                  <thead className="bg-muted/50 text-muted-foreground">
                     <tr>
                       <th className="p-3">Internal File</th>
                       <th className="p-3">Client</th>
@@ -1131,7 +1134,7 @@ function WorkspacePage() {
                   </thead>
                   <tbody>
                     {allMatters.slice(0, 5).map((matter) => (
-                      <tr key={matter.id} className="border-t">
+                      <tr key={matter.id} className="border-t transition-colors hover:bg-muted/40">
                         <td className="p-3 font-medium">{matter.matter_number}</td>
                         <td className="p-3">{matter.client_name}</td>
                         <td className="p-3">

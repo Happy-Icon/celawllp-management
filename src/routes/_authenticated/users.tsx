@@ -270,7 +270,10 @@ function UsersPage() {
         ) : applications.data?.length ? (
           <div className="space-y-3">
             {applications.data.map((application) => (
-              <article key={application.id} className="rounded-md border p-4">
+              <article
+                key={application.id}
+                className="rounded-md border p-4 transition-colors hover:border-primary/40"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="font-medium">{application.full_name}</h3>
