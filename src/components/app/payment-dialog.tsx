@@ -17,6 +17,7 @@ import {
   validateReference,
 } from "@/lib/payment-rules";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { removePaymentEvidence, uploadPaymentEvidence } from "@/lib/payment-evidence.functions";
 
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 type Client = { id: string; full_name: string; client_number: string | null };
@@ -48,7 +49,9 @@ export function PaymentDialog({
   small?: boolean;
 }) {
   const { data: me } = useCurrentUser();
-  const canAccessPrivateStorage = me?.isAdmin === true && me.assuranceLevel === "aal2";
+  // Evidence is uploaded through a server function that authorises firm
+  // members (admin/advocate); reading it back stays administrator-only.
+  const canUploadEvidence = Boolean(me && (me.isAdmin || me.roles.includes("advocate")));
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(() => blank(clientId, matterId));
   const [selCharge, setSelCharge] = useState<string>(chargeId ?? "auto");
@@ -119,22 +122,16 @@ export function PaymentDialog({
   const save = useMutation({
     mutationFn: async () => {
       let path: string | null = null;
+      let mimeType: string | null = null;
       if (file) {
-        if (!canAccessPrivateStorage)
-          throw new Error(
-            "Private payment evidence upload is temporarily restricted to administrators with verified MFA.",
-          );
-        const ext =
-          file.name
-            .split(".")
-            .pop()
-            ?.toLowerCase()
-            .replace(/[^a-z0-9]/g, "") || "bin";
-        path = `payments/${requestId.current}/evidence.${ext}`;
-        const { error } = await supabase.storage
-          .from("documents")
-          .upload(path, file, { contentType: file.type, upsert: false });
-        if (error && !/exists/i.test(error.message)) throw error;
+        if (!canUploadEvidence)
+          throw new Error("Payment evidence upload is available to administrators and advocates.");
+        const formData = new FormData();
+        formData.set("file", file);
+        formData.set("method", f.method);
+        const uploaded = await uploadPaymentEvidence({ data: formData });
+        path = uploaded.path;
+        mimeType = uploaded.mimeType;
       }
       const { data, error } = await supabase.rpc("record_charge_payment", {
         _request_id: requestId.current,
@@ -147,9 +144,13 @@ export function PaymentDialog({
         _reference: rules.showReference ? f.reference.trim() || null : null,
         _notes: f.notes.trim() || null,
         _evidence_path: path,
-        _evidence_mime: file?.type ?? null,
+        _evidence_mime: mimeType,
       });
-      if (error) throw error;
+      if (error) {
+        // Don't leave an orphaned screenshot behind on a failed insert.
+        if (path) await removePaymentEvidence({ data: { path } }).catch(() => undefined);
+        throw error;
+      }
       const row = Array.isArray(data) ? data[0] : data;
       return row as { unallocated: number; receipt_number: string };
     },
@@ -173,15 +174,13 @@ export function PaymentDialog({
     if (!f.client_id) return setErr("Select a client.");
     if (!AMOUNT.test(f.amount) || Number(f.amount) <= 0)
       return setErr("Enter a valid amount, e.g. 25000.00");
-    if (rules.evidenceRequired && !canAccessPrivateStorage) {
+    if (rules.evidenceRequired && !canUploadEvidence) {
       return setErr(
-        "This payment method requires evidence. Ask an administrator to record it until secure evidence upload is available.",
+        "This payment method requires evidence. Ask an administrator or advocate to record it.",
       );
     }
-    if (file && !canAccessPrivateStorage) {
-      return setErr(
-        "Private evidence upload is temporarily restricted to administrators with verified MFA.",
-      );
+    if (file && !canUploadEvidence) {
+      return setErr("Payment evidence upload is available to administrators and advocates.");
     }
     const r = validateReference(f.reference, f.method) ?? validateEvidence(file, f.method);
     if (r) return setErr(r);
@@ -364,7 +363,7 @@ export function PaymentDialog({
             : "Supporting evidence (optional)"
         }
       >
-        {canAccessPrivateStorage ? (
+        {canUploadEvidence ? (
           <>
             <input
               ref={fileInput}
@@ -424,8 +423,8 @@ export function PaymentDialog({
           </>
         ) : (
           <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-            Private evidence upload is temporarily disabled for non-administrator accounts while
-            secure server-side upload is prepared.
+            Evidence upload is available to administrator and advocate accounts. Ask an
+            administrator or advocate to record this payment.
           </p>
         )}
       </Field>

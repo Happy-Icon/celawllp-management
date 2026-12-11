@@ -55,6 +55,7 @@ function ConsultationsPage() {
   const sendNotice = useServerFn(notifyConsultationUpdate);
   const syncCal = useServerFn(syncCalendarEntity);
 
+  const [activeTab, setActiveTab] = useState("inbox");
   const [statusFilter, setStatusFilter] = useState("pending");
   const [confirmTarget, setConfirmTarget] = useState<{
     id: string;
@@ -109,6 +110,7 @@ function ConsultationsPage() {
   });
 
   const advocates = useQuery({
+    staleTime: 5 * 60_000,
     queryKey: ["advocates"],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("list_advocates");
@@ -118,6 +120,10 @@ function ConsultationsPage() {
   });
 
   const availability = useQuery({
+    // Only fetched when the availability tab is actually opened — previously
+    // it loaded on every entry to this page, delaying the inbox.
+    enabled: activeTab === "availability",
+    staleTime: 5 * 60_000,
     queryKey: ["lawyer-availability"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -283,7 +289,7 @@ function ConsultationsPage() {
         description="Bookings from celawllp.com. Confirm, reschedule, assign an advocate, or convert directly into a Client & Matter."
       />
 
-      <Tabs defaultValue="inbox">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
           <TabsTrigger value="inbox">Consultation Requests</TabsTrigger>
           <TabsTrigger value="availability">Advocate Availability</TabsTrigger>
