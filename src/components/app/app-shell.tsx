@@ -290,14 +290,14 @@ export function AppShell() {
   }
 
   return (
-    <SidebarProvider>
-      <Sidebar collapsible="icon">
+    <SidebarProvider defaultOpen={false}>
+      <Sidebar collapsible="icon" expandOnHover>
         <SidebarHeader>
           <div className="flex items-center gap-2 px-1 py-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
               <Scale className="h-4 w-4" />
             </div>
-            <div className="leading-tight group-data-[collapsible=icon]:hidden">
+            <div className="min-w-0 overflow-hidden whitespace-nowrap leading-tight transition-opacity duration-200 group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:opacity-0">
               <p className="font-display text-base text-sidebar-accent-foreground">C &amp; E</p>
               <p className="text-[11px] text-sidebar-foreground/70">Law Firm Management</p>
             </div>
