@@ -38,11 +38,22 @@ function GoogleCalendarCallbackPage() {
         const params = new URLSearchParams(window.location.search);
         const oauthError = params.get("error");
         if (oauthError) {
-          throw new Error(
-            oauthError === "access_denied"
-              ? "Google Calendar permission was declined."
-              : `Google authorization error: ${oauthError}`,
-          );
+          if (oauthError === "org_internal") {
+            throw new Error(
+              "Google Cloud OAuth app is set to 'Internal' (Google Workspace only). Switch OAuth Consent Screen to 'External' in Google Cloud Console so non-Workspace / Spaceship staff can connect.",
+            );
+          }
+          if (oauthError === "access_denied") {
+            throw new Error(
+              "Google Calendar access was declined or blocked because the Google Cloud app is still in 'Testing' mode without your Google email listed as a Test User.",
+            );
+          }
+          if (oauthError === "redirect_uri_mismatch") {
+            throw new Error(
+              `Authorized redirect URI mismatch in Google Cloud Console. Ensure ${window.location.origin}/google-calendar-callback is added to your OAuth Client.`,
+            );
+          }
+          throw new Error(`Google authorization error: ${oauthError}`);
         }
 
         const code = params.get("code");

@@ -1,25 +1,36 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Printer } from "lucide-react";
+import { Download, FilePenLine, Printer } from "lucide-react";
 import { toast } from "sonner";
+import { logWorkspaceFileAccess } from "@/server/modules/auth-audit.functions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/app/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatDate, formatDateTime, formatKsh } from "@/lib/format";
+import {
+  CorrectionRequestDialog,
+  type CorrectionEditableField,
+} from "@/components/app/workspace/correction-request-dialog";
+import { downloadGeneratedPdf } from "@/lib/pdf-client";
+import { formatDate, formatDateTime, formatKsh, todayNairobi } from "@/lib/format";
+import { generateWorkspaceReportPdf } from "@/server/modules/reports.functions";
 import type { MatterDocumentRow } from "@/server/management-db.server";
 import { listAttendanceFeeTasks } from "@/server/modules/court-diary.functions";
-import { uploadMatterDocument } from "@/server/modules/file-register.functions";
+import {
+  downloadMatterDocument,
+  uploadMatterDocument,
+} from "@/server/modules/file-register.functions";
 import {
   listPaymentPurposeCategories,
   postFinancialTransactionV2,
   readFinancialStatement,
   recordFinancialAgreement,
+  setFinancialPostingEnabled,
   verifyFinancialPosting,
 } from "@/server/modules/finance.functions";
 
-type EntryKind = "receipt" | "expense";
+type EntryKind = "receipt" | "expense" | "refund";
 type FundClass = "legal_fee" | "client_funds" | "third_party_disbursement";
 type PaymentMethod = "mpesa" | "bank_transfer" | "cheque" | "other";
 type PracticeGroup = "civil_litigation" | "criminal_litigation" | "conveyancing" | "general";
@@ -29,10 +40,6 @@ function resolvePracticeGroup(categoryCode: string | null | undefined): Practice
   if (categoryCode === "criminal_litigation") return "criminal_litigation";
   if (categoryCode === "conveyancing") return "conveyancing";
   return "general";
-}
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 const FUND_CLASS_LABELS: Record<FundClass, string> = {
@@ -69,7 +76,7 @@ export function MatterFinancePanel({
   const [purposeChoice, setPurposeChoice] = useState("");
   const [customPurpose, setCustomPurpose] = useState("");
   const [amount, setAmount] = useState("");
-  const [transactionDate, setTransactionDate] = useState(() => todayIsoDate());
+  const [transactionDate, setTransactionDate] = useState(() => todayNairobi());
   const [method, setMethod] = useState<PaymentMethod>("mpesa");
   const [transactionCode, setTransactionCode] = useState("");
   const [payerName, setPayerName] = useState("");
@@ -93,6 +100,13 @@ export function MatterFinancePanel({
   const [verifyTargetId, setVerifyTargetId] = useState<string | null>(null);
   const [verifyReason, setVerifyReason] = useState("");
   const [verifyRequestId, setVerifyRequestId] = useState(() => crypto.randomUUID());
+  const [postingToggleReason, setPostingToggleReason] = useState("");
+  const [correctionTarget, setCorrectionTarget] = useState<{
+    entityType: "financial_posting" | "financial_agreement";
+    entityId: string;
+    title: string;
+    fields: CorrectionEditableField[];
+  } | null>(null);
 
   const statementQuery = useQuery({
     queryKey: ["workspace-financial-statement", matterId],
@@ -109,15 +123,30 @@ export function MatterFinancePanel({
     queryFn: () => listAttendanceFeeTasks(),
   });
 
+  useEffect(() => {
+    void logWorkspaceFileAccess({
+      data: { matterId, accessType: "statement_viewed" },
+    }).catch(() => undefined);
+  }, [matterId]);
+
   const matterFeeTasks = useMemo(
     () => (feeTasksQuery.data ?? []).filter((task) => task.matter_id === matterId),
     [feeTasksQuery.data, matterId],
   );
 
-  const purposeOptions = useMemo(
-    () => (purposeCategoriesQuery.data ?? []).filter((item) => item.is_enabled),
-    [purposeCategoriesQuery.data],
-  );
+  const purposeCategoryRows = purposeCategoriesQuery.data;
+  const purposeOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const deduped: NonNullable<typeof purposeCategoryRows> = [];
+    for (const item of purposeCategoryRows ?? []) {
+      if (!item.is_enabled) continue;
+      const key = item.label.trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(item);
+    }
+    return deduped;
+  }, [purposeCategoryRows]);
 
   const agreementMutation = useMutation({
     mutationFn: recordFinancialAgreement,
@@ -180,6 +209,60 @@ export function MatterFinancePanel({
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Verification failed.");
+    },
+  });
+
+  const togglePostingMutation = useMutation({
+    mutationFn: setFinancialPostingEnabled,
+    onSuccess: async (enabled) => {
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-financial-statement", matterId],
+      });
+      setPostingToggleReason("");
+      toast.success(enabled ? "Financial posting enabled." : "Financial posting disabled.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update posting policy.");
+    },
+  });
+
+  const exportPdfMutation = useMutation({
+    mutationFn: async (reportType: "payment_statement" | "expense_statement") =>
+      generateWorkspaceReportPdf({
+        data:
+          reportType === "payment_statement"
+            ? { reportType: "payment_statement", matterId }
+            : { reportType: "expense_statement", matterId },
+      }),
+    onSuccess: (res) => {
+      downloadGeneratedPdf(res);
+      toast.success(`Downloaded ${res.filename}`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "PDF generation failed.");
+    },
+  });
+
+  const evidenceDownloadMutation = useMutation({
+    mutationFn: downloadMatterDocument,
+    onSuccess: (file) => {
+      const binary = atob(file.contentBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: file.mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not download evidence document.");
     },
   });
 
@@ -369,9 +452,29 @@ export function MatterFinancePanel({
             legal status.
           </p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={handlePrintStatement}>
-          <Printer className="h-4 w-4" /> Print File Statement
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportPdfMutation.isPending}
+            onClick={() => exportPdfMutation.mutate("payment_statement")}
+          >
+            <Download className="h-4 w-4" /> Payment Statement PDF
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportPdfMutation.isPending}
+            onClick={() => exportPdfMutation.mutate("expense_statement")}
+          >
+            <Download className="h-4 w-4" /> Expense PDF
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={handlePrintStatement}>
+            <Printer className="h-4 w-4" /> Print File Statement
+          </Button>
+        </div>
       </div>
 
       {statement.legacy_items_unreconciled && (
@@ -384,7 +487,6 @@ export function MatterFinancePanel({
       <div className="no-print flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-md bg-muted/40 px-4 py-3 text-sm">
         <span className="font-medium">{statement.client_name}</span>
         <span className="text-muted-foreground">{statement.matter_number}</span>
-        <span className="text-muted-foreground">{statement.financial_status}</span>
         <span className="ml-auto text-muted-foreground">
           Outstanding{" "}
           <span className="font-semibold tabular-nums text-[#9A7B2D]">
@@ -537,6 +639,7 @@ export function MatterFinancePanel({
                       <th className="p-2.5">Description</th>
                       <th className="p-2.5">Bucket</th>
                       <th className="p-2.5">Amount</th>
+                      <th className="no-print p-2.5">Correction</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -550,6 +653,41 @@ export function MatterFinancePanel({
                         <td className="p-2.5">{FUND_CLASS_LABELS[item.fund_class]}</td>
                         <td className="p-2.5 font-medium whitespace-nowrap">
                           {formatKsh(item.amount)}
+                        </td>
+                        <td className="no-print p-2.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() =>
+                              setCorrectionTarget({
+                                entityType: "financial_agreement",
+                                entityId: item.id,
+                                title: `Fee Item (${item.category_label})`,
+                                fields: [
+                                  {
+                                    key: "category_label",
+                                    label: "Fee Category",
+                                    initialValue: item.category_label,
+                                  },
+                                  {
+                                    key: "description",
+                                    label: "Description",
+                                    initialValue: item.description,
+                                  },
+                                  {
+                                    key: "amount",
+                                    label: "Amount (KSh)",
+                                    initialValue: String(item.amount),
+                                    inputType: "number",
+                                  },
+                                ],
+                              })
+                            }
+                          >
+                            <FilePenLine className="h-3 w-3" /> Request Correction
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -581,8 +719,22 @@ export function MatterFinancePanel({
                             ? formatDate(tx.transaction_date)
                             : formatDateTime(tx.recorded_at)}
                         </td>
-                        <td className="p-2.5 capitalize">{tx.entry_kind}</td>
-                        <td className="p-2.5 font-medium">{tx.purpose}</td>
+                        <td className="p-2.5 capitalize">
+                          <span>{tx.entry_kind}</span>
+                          {tx.is_reversed && (
+                            <Badge variant="outline" className="ml-1.5 text-[10px] uppercase">
+                              Reversed
+                            </Badge>
+                          )}
+                          {tx.supersedes_posting_id && (
+                            <Badge variant="secondary" className="ml-1.5 text-[10px] uppercase">
+                              Corrected
+                            </Badge>
+                          )}
+                        </td>
+                        <td className={`p-2.5 font-medium ${tx.is_reversed ? "line-through opacity-60" : ""}`}>
+                          {tx.purpose}
+                        </td>
                         <td className="p-2.5">{FUND_CLASS_LABELS[tx.fund_class]}</td>
                         <td className="p-2.5">
                           <div>{METHOD_LABELS[tx.method]}</div>
@@ -596,12 +748,94 @@ export function MatterFinancePanel({
                               ? ` · ${tx.method_details.description}`
                               : ""}
                           </div>
+                          {tx.evidence_document_id && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="no-print mt-1 h-6 px-2 text-[11px]"
+                              disabled={evidenceDownloadMutation.isPending}
+                              onClick={() =>
+                                evidenceDownloadMutation.mutate({
+                                  data: { documentId: tx.evidence_document_id! },
+                                })
+                              }
+                            >
+                              <Download className="h-3 w-3" /> Evidence
+                            </Button>
+                          )}
                         </td>
                         <td className="p-2.5 font-medium whitespace-nowrap">
                           {formatKsh(tx.amount)}
                         </td>
                         <td className="p-2.5">{tx.actor_name ?? "Firm member"}</td>
-                        <td className="no-print p-2.5">{renderClearance(tx)}</td>
+                        <td className="no-print p-2.5">
+                          <div className="space-y-1">
+                            {tx.method !== "cheque" ? (
+                              <span className="text-muted-foreground">Posted</span>
+                            ) : tx.verification ? (
+                              <span className="capitalize">{tx.verification}</span>
+                            ) : (
+                              <div className="space-y-1">
+                                <span className="text-amber-700">Pending clearance</span>
+                                {isAdmin && tx.actor_id !== currentUserId && (
+                                  <div>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-6 px-2 text-[11px]"
+                                      onClick={() => setFinanceTab("verifications")}
+                                    >
+                                      Verify in Tab
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {tx.entry_kind !== "reversal" && !tx.is_reversed && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-2 text-[11px]"
+                                onClick={() =>
+                                  setCorrectionTarget({
+                                    entityType: "financial_posting",
+                                    entityId: tx.id,
+                                    title: `Transaction (${tx.purpose})`,
+                                    fields: [
+                                      {
+                                        key: "purpose",
+                                        label: "Payment / Expense Purpose",
+                                        initialValue: tx.purpose,
+                                      },
+                                      {
+                                        key: "amount",
+                                        label: "Amount (KSh)",
+                                        initialValue: String(tx.amount),
+                                        inputType: "number",
+                                      },
+                                      {
+                                        key: "reference",
+                                        label: "Payment Reference",
+                                        initialValue: tx.reference ?? "",
+                                      },
+                                      {
+                                        key: "transaction_date",
+                                        label: "Transaction Date",
+                                        initialValue: tx.transaction_date ?? "",
+                                        inputType: "date",
+                                      },
+                                    ],
+                                  })
+                                }
+                              >
+                                <FilePenLine className="h-3 w-3" /> Request Correction
+                              </Button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}
@@ -683,9 +917,13 @@ export function MatterFinancePanel({
                   value={billFundClass}
                   onChange={(e) => setBillFundClass(e.target.value as FundClass)}
                 >
-                  <option value="legal_fee">Legal Fees</option>
-                  <option value="client_funds">Client Funds</option>
-                  <option value="third_party_disbursement">Third-Party Disbursement</option>
+                  {(Object.entries(FUND_CLASS_LABELS) as Array<[FundClass, string]>).map(
+                    ([val, label]) => (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    ),
+                  )}
                 </select>
               </div>
               <div className="space-y-1.5">
@@ -750,16 +988,62 @@ export function MatterFinancePanel({
 
           {recordMode === "payment" &&
             (!statement.posting_enabled ? (
-              <div className="no-print rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-                Financial posting is disabled pending firm and accountant approval of reference,
-                evidence, cheque clearance, VAT, and reversal policies.
+              <div className="no-print space-y-3 rounded-md border bg-muted/40 p-4 text-xs text-muted-foreground">
+                <p>
+                  Financial posting is disabled pending firm and accountant approval of reference,
+                  evidence, cheque clearance, VAT, and reversal policies.
+                </p>
+                {isAdmin && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      maxLength={300}
+                      className="max-w-sm bg-background text-foreground"
+                      value={postingToggleReason}
+                      onChange={(e) => setPostingToggleReason(e.target.value)}
+                      placeholder="Accountant / Firm signoff reason (min 3 chars)"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      loading={togglePostingMutation.isPending}
+                      disabled={postingToggleReason.trim().length < 3}
+                      onClick={() =>
+                        togglePostingMutation.mutate({
+                          data: { enabled: true, reason: postingToggleReason.trim() },
+                        })
+                      }
+                    >
+                      Enable Financial Posting
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : (
               <form
                 onSubmit={submitPosting}
                 className="no-print grid gap-3 rounded-md border p-4 md:grid-cols-2"
               >
-                <h4 className="text-sm font-semibold md:col-span-2">Record Payment or Expense</h4>
+                <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
+                  <h4 className="text-sm font-semibold">Record Payment, Expense, or Refund</h4>
+                  {isAdmin && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={togglePostingMutation.isPending}
+                      onClick={() =>
+                        togglePostingMutation.mutate({
+                          data: {
+                            enabled: false,
+                            reason: "Paused by administrator for ledger review",
+                          },
+                        })
+                      }
+                    >
+                      Pause Posting
+                    </Button>
+                  )}
+                </div>
                 <div className="space-y-1.5">
                   <label
                     htmlFor="fin-entry-kind"
@@ -776,6 +1060,7 @@ export function MatterFinancePanel({
                   >
                     <option value="receipt">Receipt (Payment received)</option>
                     <option value="expense">Expense / Disbursement paid</option>
+                    <option value="refund">Refund (Client / Overpayment payout)</option>
                   </select>
                 </div>
                 <div className="space-y-1.5">
@@ -792,9 +1077,13 @@ export function MatterFinancePanel({
                     value={fundClass}
                     onChange={(e) => setFundClass(e.target.value as FundClass)}
                   >
-                    <option value="legal_fee">Legal Fees</option>
-                    <option value="client_funds">Client Funds</option>
-                    <option value="third_party_disbursement">Third-Party Disbursement</option>
+                    {(Object.entries(FUND_CLASS_LABELS) as Array<[FundClass, string]>).map(
+                      ([val, label]) => (
+                        <option key={val} value={val}>
+                          {label}
+                        </option>
+                      ),
+                    )}
                   </select>
                 </div>
                 <div className="space-y-1.5">
@@ -875,10 +1164,13 @@ export function MatterFinancePanel({
                     value={method}
                     onChange={(e) => setMethod(e.target.value as PaymentMethod)}
                   >
-                    <option value="mpesa">M-Pesa</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="cheque">Cheque</option>
-                    <option value="other">Other</option>
+                    {(Object.entries(METHOD_LABELS) as Array<[PaymentMethod, string]>).map(
+                      ([val, label]) => (
+                        <option key={val} value={val}>
+                          {label}
+                        </option>
+                      ),
+                    )}
                   </select>
                 </div>
 
@@ -1046,6 +1338,21 @@ export function MatterFinancePanel({
           )}
         </TabsContent>
       </Tabs>
+
+      {correctionTarget && (
+        <CorrectionRequestDialog
+          open={Boolean(correctionTarget)}
+          onOpenChange={(open) => {
+            if (!open) setCorrectionTarget(null);
+          }}
+          matterId={matterId}
+          entityType={correctionTarget.entityType}
+          entityId={correctionTarget.entityId}
+          title={correctionTarget.title}
+          fields={correctionTarget.fields}
+          isAdmin={isAdmin}
+        />
+      )}
     </section>
   );
 }

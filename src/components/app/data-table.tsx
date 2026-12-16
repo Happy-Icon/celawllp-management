@@ -21,6 +21,7 @@ interface Props<T> {
   emptyTitle?: string;
   emptyDescription?: string;
   emptyAction?: ReactNode;
+  hideSearch?: boolean;
   onRowClick?: (row: T) => void;
 }
 
@@ -33,6 +34,7 @@ export function DataTable<T>({
   emptyTitle = "No records yet",
   emptyDescription,
   emptyAction,
+  hideSearch = false,
   onRowClick,
 }: Props<T>) {
   const [q, setQ] = useState("");
@@ -43,15 +45,17 @@ export function DataTable<T>({
 
   return (
     <div className="space-y-3">
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={placeholder}
-          className="pl-9 bg-card"
-        />
-      </div>
+      {!hideSearch && (
+        <div className="relative max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={placeholder}
+            className="pl-9 bg-card"
+          />
+        </div>
+      )}
       {filtered.length === 0 ? (
         <EmptyState
           title={q ? "No matches" : emptyTitle}

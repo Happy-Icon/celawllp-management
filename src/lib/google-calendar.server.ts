@@ -149,6 +149,11 @@ async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: 
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
+    if (/invalid_grant|expired|revoked/i.test(errText)) {
+      throw new Error(
+        "Google authorization expired or was revoked (common if Google Cloud OAuth is still in Testing mode). Click Reconnect Google Calendar in Settings.",
+      );
+    }
     throw new Error(`Google token refresh failed (${res.status}): ${errText}`);
   }
 
@@ -342,6 +347,25 @@ async function upsertGoogleEvent(opts: {
 
   if (!createRes.ok) {
     const errText = await createRes.text().catch(() => "");
+    // Personal/non-Workspace Google accounts can sometimes reject conferenceData requests; retry cleanly without Meet data.
+    if (opts.withMeet && createRes.status === 400 && /conference/i.test(errText)) {
+      const { conferenceData: _ignored, ...bodyWithoutMeet } = opts.body;
+      const fallbackQs = new URLSearchParams({
+        sendUpdates: opts.sendUpdates ?? "none",
+      }).toString();
+      const retryRes = await fetch(
+        `${GOOGLE_CALENDAR_API}/calendars/${encodeURIComponent(opts.calendarId)}/events?${fallbackQs}`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify(bodyWithoutMeet),
+        },
+      );
+      if (retryRes.ok) {
+        const json = (await retryRes.json()) as Record<string, unknown>;
+        return { eventId: String(json["id"]), meetUrl: null };
+      }
+    }
     throw new Error(`Google Calendar create failed (${createRes.status}): ${errText}`);
   }
 
@@ -386,7 +410,7 @@ async function removeMappedEvent(entityType: "court_attendance" | "consultation"
         accessToken: conn.accessToken,
         calendarId: mapping.google_calendar_id,
         eventId: mapping.google_event_id,
-        sendUpdates: mapping.include_client_invite ? "all" : "none",
+        sendUpdates: "none",
       });
     }
   } catch (err) {
@@ -565,7 +589,9 @@ export async function syncConsultationToGoogle(
       existingEventId: reuseId,
       body: payload,
       withMeet: includeClientInvite,
-      sendUpdates: includeClientInvite ? "all" : "none",
+      // Keep sendUpdates = "none" so clients never receive calendar emails from a lawyer's personal Gmail;
+      // C & E Law LLP's official @celawllp.com Resend emails handle client confirmation & Meet links.
+      sendUpdates: "none",
     });
 
     const finalMeetUrl = meetUrl ?? (includeClientInvite ? cons.google_meet_url : null);

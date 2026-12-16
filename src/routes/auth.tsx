@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { otpRequestSchema, otpVerifySchema } from "@/lib/auth-rules";
+import { logFailedAuthAttempt } from "@/server/modules/auth-audit.functions";
 
 const TURNSTILE_SITE_KEY = import.meta.env["VITE_TURNSTILE_SITE_KEY"]?.trim() || "";
 const REQUIRE_TURNSTILE = Boolean(TURNSTILE_SITE_KEY) || import.meta.env.PROD;
@@ -76,6 +77,13 @@ function AuthPage() {
     resetCaptcha();
 
     if (otpErr) {
+      void logFailedAuthAttempt({
+        data: {
+          stage: "otp_request",
+          email: parsed.data.email,
+          reason: otpErr.message,
+        },
+      });
       const msg = /signups not allowed/i.test(otpErr.message)
         ? "This email is not active in the firm portal. Apply to join or contact an administrator."
         : otpErr.message;
@@ -107,6 +115,13 @@ function AuthPage() {
     setBusy(false);
 
     if (verifyErr) {
+      void logFailedAuthAttempt({
+        data: {
+          stage: "otp_verify",
+          email: parsed.data.email,
+          reason: verifyErr.message,
+        },
+      });
       return setError(verifyErr.message);
     }
 

@@ -22,7 +22,48 @@ const nullableText = (max: number) =>
     .transform((value) => value || null);
 
 const searchSchema = z
-  .object({ search: z.string().trim().max(120).optional().nullable() })
+  .object({
+    search: z.string().trim().max(120).optional().nullable(),
+    responsibleAdvocate: z.string().uuid().optional().nullable(),
+  })
+  .strict();
+
+const dashboardInputSchema = z
+  .object({
+    inspectLawyerId: z.string().uuid().optional().nullable(),
+  })
+  .strict()
+  .optional();
+
+const updateLegalStatusSchema = z
+  .object({
+    matterId: z.string().uuid(),
+    newStatus: z.enum(["active", "awaiting_court_action", "concluded", "archived"]),
+    notes: nullableText(1000),
+  })
+  .strict();
+
+const requestClosureSchema = z
+  .object({
+    matterId: z.string().uuid(),
+    notes: nullableText(1000),
+    overrideReason: nullableText(1000),
+  })
+  .strict();
+
+const optionalMatterIdSchema = z
+  .object({
+    matterId: z.string().uuid().optional().nullable(),
+  })
+  .strict()
+  .optional();
+
+const decideClosureSchema = z
+  .object({
+    requestId: z.string().uuid(),
+    decision: z.enum(["approved", "rejected"]),
+    decisionNotes: z.string().trim().min(2).max(1000),
+  })
   .strict();
 const matterSearchSchema = z
   .object({
@@ -182,6 +223,7 @@ export const listWorkspaceClients = createServerFn({ method: "GET" })
         (await import("@/server/management-db.server")).listWorkspaceClients(
           actor,
           data.search ?? null,
+          data.responsibleAdvocate ?? null,
         ),
       "listWorkspaceClients",
     );
@@ -383,11 +425,82 @@ export const downloadMatterDocument = createServerFn({ method: "POST" })
 
 export const readWorkspaceDashboard = createServerFn({ method: "GET" })
   .middleware([requireManagementStagingAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((input: unknown) => dashboardInputSchema.parse(input))
+  .handler(async ({ data, context }) => {
     const actor = verifiedActor(context);
     return safely(
-      async () => (await import("@/server/management-db.server")).readWorkspaceDashboard(actor),
+      async () =>
+        (await import("@/server/management-db.server")).readWorkspaceDashboard(
+          actor,
+          data?.inspectLawyerId ?? null,
+        ),
       "readWorkspaceDashboard",
+    );
+  });
+
+export const evaluateMatterClosureChecklist = createServerFn({ method: "GET" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => matterIdSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    return safely(
+      async () =>
+        (await import("@/server/management-db.server")).evaluateMatterClosureChecklist(
+          actor,
+          data.matterId,
+        ),
+      "evaluateMatterClosureChecklist",
+    );
+  });
+
+export const updateMatterLegalStatus = createServerFn({ method: "POST" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => updateLegalStatusSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    return safely(
+      async () =>
+        (await import("@/server/management-db.server")).updateMatterLegalStatus(actor, data),
+      "updateMatterLegalStatus",
+    );
+  });
+
+export const requestMatterClosure = createServerFn({ method: "POST" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => requestClosureSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    return safely(
+      async () =>
+        (await import("@/server/management-db.server")).requestMatterClosure(actor, data),
+      "requestMatterClosure",
+    );
+  });
+
+export const listMatterClosureRequests = createServerFn({ method: "GET" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => optionalMatterIdSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    return safely(
+      async () =>
+        (await import("@/server/management-db.server")).listMatterClosureRequests(
+          actor,
+          data?.matterId ?? null,
+        ),
+      "listMatterClosureRequests",
+    );
+  });
+
+export const decideMatterClosure = createServerFn({ method: "POST" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => decideClosureSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    return safely(
+      async () =>
+        (await import("@/server/management-db.server")).decideMatterClosure(actor, data),
+      "decideMatterClosure",
     );
   });
 

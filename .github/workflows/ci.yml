@@ -19,6 +19,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm exec eslint --rule "prettier/prettier: off" .
       - run: pnpm test
       - uses: supabase/setup-cli@v1
         with:

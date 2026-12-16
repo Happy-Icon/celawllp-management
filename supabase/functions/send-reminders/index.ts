@@ -67,17 +67,126 @@ function emailLayout(heading: string, bodyHtml: string): string {
 </html>`;
 }
 
+interface ClaimedReminder {
+  id: string;
+  matter_id: string;
+  attendance_id: string | null;
+  recipient_user_id: string;
+  recipient_email: string;
+  recipient_role: string;
+  reminder_kind: string;
+  milestone_days: number | null;
+  court_scheduled_at: string | null;
+  scheduled_send_at: string;
+  attempt_count: number;
+  idempotency_key: string;
+  payload_snapshot: Record<string, unknown>;
+}
+
+function buildWorkspaceReminderEmail(rem: ClaimedReminder, appUrl: string): {
+  subject: string;
+  heading: string;
+  bodyHtml: string;
+} {
+  const p = rem.payload_snapshot || {};
+  const str = (key: string, fallback = "") =>
+    typeof p[key] === "string" ? (p[key] as string) : fallback;
+  const diaryUrl = `${appUrl.replace(/\/+$/, "")}/workspace?tab=diary`;
+  const fileNo = str("internal_file_number", "File");
+
+  const milestoneMatch = /^court_(\d+)d$/.exec(rem.reminder_kind.trim());
+  const parsedDays =
+    typeof rem.milestone_days === "number" && Number.isFinite(rem.milestone_days) && rem.milestone_days > 0
+      ? rem.milestone_days
+      : milestoneMatch
+        ? Number(milestoneMatch[1])
+        : null;
+
+  if (parsedDays !== null) {
+    const days = parsedDays;
+    const dayWordCaps = days === 1 ? "DAY" : "DAYS";
+    const subject = `COURT REMINDER \u2013 File ${fileNo} \u2013 ${days} ${dayWordCaps} TO APPEAR`;
+    const station = str("court_station", "To be confirmed");
+    const courtroom = str("courtroom", "");
+    const bodyHtml = `
+      <p>Dear ${escapeHtml(str("lawyer_name", "Counsel"))},</p>
+      <p>This is an automated <strong>${days}-day court appearance reminder</strong> for your scheduled matter:</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;">
+        <tbody>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;width:38%;">Lawyer's Name</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("lawyer_name", "Assigned Lawyer"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Client Name</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("client_name", "Client"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Internal File Number</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(fileNo)}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Court Case Number</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("court_case_number", "Pending"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Court Station</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(station)}${courtroom && courtroom !== "To be confirmed" ? ` (${escapeHtml(courtroom)})` : ""}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Court Date</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("court_date"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Court Time</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("court_time"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Current Matter Stage</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("current_matter_stage", "Initial"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Purpose of Appearance</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("purpose_of_appearance"))}</td></tr>
+          <tr><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;font-weight:600;">Required Action</td><td style="padding:6px 8px;border-bottom:1px solid #e5e7eb;">${escapeHtml(str("required_action"))}</td></tr>
+        </tbody>
+      </table>
+      <p><a href="${escapeHtml(diaryUrl)}" style="display:inline-block;padding:10px 16px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:4px;">Open Court Diary</a></p>
+    `;
+    return {
+      subject,
+      heading: `Court Reminder — ${days} ${days === 1 ? "Day" : "Days"} to Appear`,
+      bodyHtml,
+    };
+  }
+
+  if (rem.reminder_kind === "secretary_access_decided") {
+    const decision = str("decision", "updated");
+    const decisionLabel = decision === "active" ? "Approved" : "Updated";
+    return {
+      subject: `File Assignment ${decisionLabel} \u2013 ${fileNo}`,
+      heading: `Secretary File Assignment ${decisionLabel}`,
+      bodyHtml: `
+        <p>Hello ${escapeHtml(str("recipient_name", "Secretary"))},</p>
+        <p>Your file assignment for <strong>${escapeHtml(fileNo)}</strong> (${escapeHtml(str("matter_title", "Legal File"))}) is now: <strong>${escapeHtml(decision)}</strong>.</p>
+        <p><a href="${escapeHtml(`${appUrl.replace(/\/+$/, "")}/workspace?tab=files`)}" style="display:inline-block;padding:10px 16px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:4px;">Open Assigned Files</a></p>
+      `,
+    };
+  }
+
+  const eventVerb =
+    rem.reminder_kind === "secretary_court_rescheduled"
+      ? "Rescheduled"
+      : rem.reminder_kind === "secretary_court_cancelled"
+        ? "Cancelled"
+        : "Scheduled";
+
+  return {
+    subject: `Court Diary ${eventVerb} \u2013 File ${fileNo}`,
+    heading: `Operational Notice: Court Appearance ${eventVerb}`,
+    bodyHtml: `
+      <p>Hello ${escapeHtml(str("recipient_name", "Secretary"))},</p>
+      <p>A court appearance on your assigned file <strong>${escapeHtml(fileNo)}</strong> (${escapeHtml(str("client_name", "Client"))}) has been <strong>${eventVerb.toLowerCase()}</strong>.</p>
+      <ul>
+        <li><strong>Court Date:</strong> ${escapeHtml(str("court_date"))} at ${escapeHtml(str("court_time"))}</li>
+        <li><strong>Court Station:</strong> ${escapeHtml(str("court_station", "To be confirmed"))}</li>
+        <li><strong>Appearance:</strong> ${escapeHtml(str("purpose_of_appearance"))}</li>
+        <li><strong>Required Action:</strong> ${escapeHtml(str("required_action"))}</li>
+      </ul>
+      <p><a href="${escapeHtml(diaryUrl)}" style="display:inline-block;padding:10px 16px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:4px;">Open Court Diary</a></p>
+    `,
+  };
+}
+
 async function sendResendEmail(opts: {
   to: string;
   subject: string;
   html: string;
   idempotencyKey?: string;
-}): Promise<void> {
+  throwIfMissingKey?: boolean;
+}): Promise<{ id: string | null; skipped?: boolean }> {
   const apiKey = Deno.env.get("RESEND_API_KEY");
   const from = Deno.env.get("EMAIL_FROM") || "C & E Law LLP <notifications@celawllp.com>";
   if (!apiKey) {
-    console.warn("[send-reminders] RESEND_API_KEY not configured — skipping email to", opts.to);
-    return;
+    if (opts.throwIfMissingKey) {
+      throw new Error("RESEND_API_KEY is not configured");
+    }
+    console.warn("[send-reminders] RESEND_API_KEY not configured — skipping legacy email to", opts.to);
+    return { id: null, skipped: true };
   }
 
   const headers: Record<string, string> = {
@@ -95,6 +204,8 @@ async function sendResendEmail(opts: {
     const errText = await res.text().catch(() => "");
     throw new Error(`Resend API error (${res.status}): ${errText}`);
   }
+  const data = (await res.json().catch(() => ({}))) as { id?: string };
+  return { id: data.id ?? null };
 }
 
 function constantTimeEqual(a: string, b: string): boolean {
@@ -123,16 +234,63 @@ Deno.serve(async (req) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const appUrl = Deno.env.get("MANAGEMENT_APP_URL") || "https://app.celawllp.com";
   if (!supabaseUrl || !serviceRoleKey) {
     return new Response(JSON.stringify({ error: "Reminder service is not configured" }), { status: 503 });
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
-
   const now = new Date();
-  const summary = { consultations: 0, courtAttendances: 0, diaryReminders: 0, errors: 0 };
+  const summary = {
+    workspaceRemindersSent: 0,
+    workspaceRemindersFailed: 0,
+    consultations: 0,
+    diaryReminders: 0,
+    errors: 0,
+  };
 
-  // 1. Consultation reminders (both 'confirmed' AND 'rescheduled' within 24h Nairobi window)
+  // 1. Mediated Workspace Email Reminders (15d, 7d, 3d court milestones + secretary operational notices)
+  const { data: claimed, error: claimErr } = await supabase.rpc("claim_due_email_reminders", {
+    _batch_size: 50,
+  });
+
+  if (claimErr) {
+    console.error("[send-reminders] claim_due_email_reminders failed:", claimErr.message);
+    summary.errors++;
+  } else {
+    for (const rem of (claimed as ClaimedReminder[] | null) ?? []) {
+      try {
+        const rendered = buildWorkspaceReminderEmail(rem, appUrl);
+        const sent = await sendResendEmail({
+          to: rem.recipient_email,
+          idempotencyKey: rem.idempotency_key,
+          subject: rendered.subject,
+          html: emailLayout(rendered.heading, rendered.bodyHtml),
+          throwIfMissingKey: true,
+        });
+        await supabase.rpc("record_email_reminder_result", {
+          _reminder_id: rem.id,
+          _success: true,
+          _provider_message_id: sent.id,
+          _error_message: null,
+        });
+        summary.workspaceRemindersSent++;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unknown delivery error";
+        console.error("[send-reminders] workspace reminder failed:", rem.id, message);
+        await supabase.rpc("record_email_reminder_result", {
+          _reminder_id: rem.id,
+          _success: false,
+          _provider_message_id: null,
+          _error_message: message,
+        });
+        summary.workspaceRemindersFailed++;
+        summary.errors++;
+      }
+    }
+  }
+
+  // 2. Public Consultation reminders (confirmed & rescheduled within 24h Nairobi window)
   const minDate = new Date(now.getTime() - 24 * 3600 * 1000).toISOString().slice(0, 10);
   const maxDate = new Date(now.getTime() + 48 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -148,7 +306,7 @@ Deno.serve(async (req) => {
     const dt = parseNairobiDateTime(c.preferred_date, c.preferred_time);
     if (!dt || !isWithinLeadWindow(dt, now, 24)) continue;
     try {
-      await sendResendEmail({
+      const res = await sendResendEmail({
         to: c.client_email,
         idempotencyKey: `consultation-reminder-${c.id}-${c.preferred_date}-${c.preferred_time}`,
         subject: `Reminder: Consultation tomorrow (${c.preferred_date}) — C & E Law LLP`,
@@ -158,62 +316,19 @@ Deno.serve(async (req) => {
            <p>This is a friendly reminder of your upcoming consultation for <strong>${escapeHtml(c.practice_area)}</strong> on <strong>${escapeHtml(c.preferred_date)}</strong> at <strong>${escapeHtml(c.preferred_time)}</strong> (EAT).</p>
            <p>We look forward to assisting you at our Diani Beach office.</p>`,
         ),
+        throwIfMissingKey: true,
       });
-      await supabase.from("consultations").update({ reminder_sent_at: now.toISOString() }).eq("id", c.id);
-      summary.consultations++;
+      if (!res.skipped) {
+        await supabase.from("consultations").update({ reminder_sent_at: now.toISOString() }).eq("id", c.id);
+        summary.consultations++;
+      }
     } catch (e) {
       console.error("[send-reminders] consultation failed:", c.id, e);
       summary.errors++;
     }
   }
 
-  // 2. Court attendance reminders (supports up to 336h lead time, includes venue & court)
-  const maxCourtIso = new Date(now.getTime() + 336 * 3600 * 1000).toISOString();
-  const { data: attendances } = await supabase
-    .from("court_attendances")
-    .select(
-      "id, scheduled_at, court, venue, purpose, reminder_lead_hours, matters(matter_number, title), advocate:profiles!court_attendances_attending_advocate_fkey(email, full_name)",
-    )
-    .eq("status", "scheduled")
-    .is("reminder_sent_at", null)
-    .gte("scheduled_at", now.toISOString())
-    .lte("scheduled_at", maxCourtIso);
-
-  for (const a of attendances ?? []) {
-    const dt = new Date(a.scheduled_at);
-    const lead = Number(a.reminder_lead_hours) || 24;
-    if (!isWithinLeadWindow(dt, now, lead)) continue;
-    const adv = Array.isArray(a.advocate) ? a.advocate[0] : a.advocate;
-    const matter = Array.isArray(a.matters) ? a.matters[0] : a.matters;
-    const recipient = adv?.email || Deno.env.get("FIRM_NOTIFICATION_EMAIL") || "info@celawllp.com";
-    try {
-      await sendResendEmail({
-        to: recipient,
-        idempotencyKey: `court-reminder-${a.id}-${a.scheduled_at}`,
-        subject: `Court Date Reminder: ${matter?.matter_number ?? ""} ${matter?.title ?? ""}`.trim(),
-        html: emailLayout(
-          "Upcoming Court Attendance Reminder",
-          `<p>Hello ${escapeHtml(adv?.full_name ?? "Advocate")},</p>
-           <p>You have an upcoming court attendance scheduled:</p>
-           <ul>
-             <li><strong>Matter:</strong> ${escapeHtml(matter?.matter_number ?? "")} — ${escapeHtml(matter?.title ?? "Litigation Matter")}</li>
-             <li><strong>Purpose:</strong> ${escapeHtml(a.purpose)}</li>
-             <li><strong>Date &amp; Time (EAT):</strong> ${escapeHtml(formatNairobiDisplay(a.scheduled_at))}</li>
-             <li><strong>Court:</strong> ${escapeHtml(a.court ?? "To be confirmed")}</li>
-             <li><strong>Venue:</strong> ${escapeHtml(a.venue ?? "To be confirmed")}</li>
-           </ul>
-           <p><a href="https://app.celawllp.com/litigation" style="display:inline-block;padding:10px 16px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:4px;">Open Court Calendar</a></p>`,
-        ),
-      });
-      await supabase.from("court_attendances").update({ reminder_sent_at: now.toISOString() }).eq("id", a.id);
-      summary.courtAttendances++;
-    } catch (e) {
-      console.error("[send-reminders] court attendance failed:", a.id, e);
-      summary.errors++;
-    }
-  }
-
-  // 3. Lawyer diary reminders due within 24h
+  // 3. Legacy lawyer diary reminders due within 24h
   const maxDiaryIso = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();
   const { data: reminders } = await supabase
     .from("reminder_schedules")
@@ -227,7 +342,7 @@ Deno.serve(async (req) => {
     const assignee = Array.isArray(r.assignee) ? r.assignee[0] : r.assignee;
     const recipient = assignee?.email || Deno.env.get("FIRM_NOTIFICATION_EMAIL") || "info@celawllp.com";
     try {
-      await sendResendEmail({
+      const res = await sendResendEmail({
         to: recipient,
         idempotencyKey: `diary-reminder-${r.id}-${r.due_at}`,
         subject: `Reminder Due: ${r.title}`,
@@ -236,11 +351,14 @@ Deno.serve(async (req) => {
           `<p>Hello ${escapeHtml(assignee?.full_name ?? "Team Member")},</p>
            <p><strong>${escapeHtml(r.title)}</strong> is due on <strong>${escapeHtml(formatNairobiDisplay(r.due_at))}</strong> (EAT).</p>
            ${r.details ? `<p>${escapeHtml(r.details)}</p>` : ""}
-           <p><a href="https://app.celawllp.com/reminders" style="display:inline-block;padding:10px 16px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:4px;">View Reminders</a></p>`,
+           <p><a href="${escapeHtml(appUrl.replace(/\/+$/, ""))}/workspace?tab=reminders" style="display:inline-block;padding:10px 16px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:4px;">View Reminders</a></p>`,
         ),
+        throwIfMissingKey: true,
       });
-      await supabase.from("reminder_schedules").update({ reminder_sent_at: now.toISOString() }).eq("id", r.id);
-      summary.diaryReminders++;
+      if (!res.skipped) {
+        await supabase.from("reminder_schedules").update({ reminder_sent_at: now.toISOString() }).eq("id", r.id);
+        summary.diaryReminders++;
+      }
     } catch (e) {
       console.error("[send-reminders] diary failed:", r.id, e);
       summary.errors++;

@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   CalendarCheck2,
+  CalendarDays,
+  ClipboardCheck,
   Users,
   Landmark,
   Gavel,
@@ -36,10 +38,22 @@ import {
 } from "@/components/ui/sidebar";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useIdleTimeout } from "@/hooks/use-idle-timeout";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { AdminMfaGate } from "@/components/app/admin-mfa-gate";
+import { NotificationBell } from "@/components/app/notification-bell";
 import { InfinityLoop } from "@/components/ui/infinity-loop";
 import type { WorkspaceCategoryFilter, WorkspaceTab } from "@/lib/workspace-navigation";
+import { logIdleSessionExpiry } from "@/server/modules/auth-audit.functions";
+import { toast } from "sonner";
 
 const coreNav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -69,7 +83,6 @@ const ADMIN_ONLY_MEDIATED_PATHS = new Set(["/users", "/audit-logs", "/website"])
 const LAWYER_AND_ADMIN_MEDIATED_PATHS = new Set(["/consultations"]);
 
 const adminNav = [
-  { to: "/consultations", label: "Consultations", icon: CalendarCheck2 },
   { to: "/users", label: "User Management", icon: ShieldCheck },
   { to: "/website", label: "Website CMS", icon: Globe },
   { to: "/audit-logs", label: "Audit Logs", icon: ScrollText },
@@ -110,9 +123,12 @@ function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavG
       {
         groupLabel: "Operations & Finance",
         items: [
-          { label: "Court Diary", tab: "diary", icon: CalendarCheck2 },
+          { label: "Consultations", to: "/consultations", icon: CalendarCheck2 },
+          { label: "Court Diary", tab: "diary", icon: CalendarDays },
+          { label: "Reminders & Delivery", tab: "reminders", icon: BellRing },
           { label: "Finance & Statements", tab: "finance", icon: Receipt },
-          { label: "Pending Approvals", tab: "approvals", icon: BellRing },
+          { label: "PDF Reports", tab: "reports", icon: FileBarChart },
+          { label: "Pending Approvals", tab: "approvals", icon: ClipboardCheck },
         ],
       },
     ];
@@ -139,9 +155,11 @@ function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavG
         groupLabel: "Court & Finance",
         items: [
           { label: "My Consultations", to: "/consultations", icon: CalendarCheck2 },
-          { label: "My Court Diary", tab: "diary", icon: CalendarCheck2 },
+          { label: "My Court Diary", tab: "diary", icon: CalendarDays },
+          { label: "Court Reminders", tab: "reminders", icon: BellRing },
           { label: "Finance & Statements", tab: "finance", icon: Receipt },
-          { label: "Secretary Invitations", tab: "approvals", icon: BellRing },
+          { label: "PDF Reports", tab: "reports", icon: FileBarChart },
+          { label: "Secretary Invitations", tab: "approvals", icon: ClipboardCheck },
         ],
       },
     ];
@@ -152,8 +170,10 @@ function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavG
       items: [
         { label: "Dashboard", tab: "dashboard", icon: LayoutDashboard },
         { label: "Assigned Files", tab: "files", icon: FolderOpen },
-        { label: "Court Diary", tab: "diary", icon: CalendarCheck2 },
-        { label: "Pending Invitations", tab: "approvals", icon: BellRing },
+        { label: "Court Diary", tab: "diary", icon: CalendarDays },
+        { label: "Operational Notices", tab: "reminders", icon: BellRing },
+        { label: "PDF Reports", tab: "reports", icon: FileBarChart },
+        { label: "Pending Invitations", tab: "approvals", icon: ClipboardCheck },
       ],
     },
   ];
@@ -217,6 +237,15 @@ export function AppShell() {
     qc.clear();
     await navigate({ to: "/auth", replace: true });
   }
+
+  const { showWarning, remainingSeconds, staySignedIn } = useIdleTimeout({
+    enabled: Boolean(me) && !signingOut,
+    onTimeout: async () => {
+      await logIdleSessionExpiry().catch(() => undefined);
+      toast.info("Signed out due to 30 minutes of inactivity.");
+      await signOut();
+    },
+  });
 
   if (signingOut || isLoadingUser || (!me && isFetchingUser) || (!me && !userError)) {
     const loadingLabel = signingOut
@@ -385,22 +414,20 @@ export function AppShell() {
                     </SidebarMenuItem>
                   ))}
                   {me?.isAdmin &&
-                    adminNav
-                      .filter((item) => item.to !== "/consultations")
-                      .map((item) => (
-                        <SidebarMenuItem key={item.to}>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={pathname.startsWith(item.to)}
-                            tooltip={item.label}
-                          >
-                            <Link to={item.to}>
-                              <item.icon />
-                              <span>{item.label}</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      ))}
+                    adminNav.map((item) => (
+                      <SidebarMenuItem key={item.to}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={pathname.startsWith(item.to)}
+                          tooltip={item.label}
+                        >
+                          <Link to={item.to}>
+                            <item.icon />
+                            <span>{item.label}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       asChild
@@ -433,6 +460,9 @@ export function AppShell() {
         <header className="no-print sticky top-0 z-10 flex h-14 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur">
           <SidebarTrigger />
           <div className="ml-auto flex items-center gap-3 text-sm">
+            {mediatedWorkspace && me?.profile?.account_status === "active" && me.roles.length > 0 && (
+              <NotificationBell />
+            )}
             <div className="hidden text-right sm:block">
               <p className="font-medium leading-tight">
                 {me?.profile?.full_name || me?.user.email}
@@ -523,6 +553,27 @@ export function AppShell() {
           )}
         </main>
       </SidebarInset>
+
+      <Dialog open={showWarning} onOpenChange={(open) => { if (!open) staySignedIn(); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Session expiring soon due to inactivity</DialogTitle>
+            <DialogDescription>
+              For legal confidentiality, inactive sessions automatically sign out after 30 minutes.
+              You will be signed out in {Math.floor(remainingSeconds / 60)}:
+              {String(remainingSeconds % 60).padStart(2, "0")}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={signOut}>
+              Sign Out Now
+            </Button>
+            <Button type="button" onClick={staySignedIn}>
+              Stay Signed In
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SidebarProvider>
   );
 }

@@ -47,7 +47,7 @@ describe("Google Calendar utilities", () => {
     expect(ev.location).toBe("Milimani Law Courts — Court 4");
     expect(ev.start.dateTime).toBe("2026-12-10T06:00:00.000Z");
     expect(ev.end.dateTime).toBe("2026-12-10T08:00:00.000Z"); // 2 hours for hearings
-    expect(ev.description).toContain("https://app.celawllp.com/matters/mat-1");
+    expect(ev.description).toContain("https://app.celawllp.com/workspace?tab=files&matterId=mat-1");
     expect(ev.reminders.overrides).toEqual([
       { method: "popup", minutes: 1440 },
       { method: "popup", minutes: 60 },
