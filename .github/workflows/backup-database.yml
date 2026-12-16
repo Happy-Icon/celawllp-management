@@ -1,0 +1,49 @@
+name: Nightly Encrypted Database Backup
+
+on:
+  schedule:
+    # 23:00 UTC = 02:00 EAT (Nairobi)
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.MANAGEMENT_BACKUP_DATABASE_URL != '' && secrets.BACKUP_ENCRYPTION_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17 openssl
+
+      - name: Dump and AES-256-CBC encrypt database
+        env:
+          DB_URL: ${{ secrets.MANAGEMENT_BACKUP_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          mkdir -p artifacts
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          RAW_FILE="artifacts/celaw-lfms-${STAMP}.dump"
+          ENC_FILE="${RAW_FILE}.enc"
+          pg_dump "$DB_URL" --format=custom --no-owner --no-acl --file="$RAW_FILE"
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RAW_FILE" -out "$ENC_FILE" -pass env:BACKUP_ENCRYPTION_KEY
+          rm -f "$RAW_FILE"
+          echo "ENC_FILE=$ENC_FILE" >> "$GITHUB_ENV"
+
+      - name: Verify encrypted backup integrity & pg_restore TOC
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: node scripts/verify-backup-restore.mjs "$ENC_FILE"
+
+      - name: Upload encrypted backup artifact (30-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: celaw-lfms-encrypted-backup-${{ github.run_id }}
+          path: ${{ env.ENC_FILE }}
+          retention-days: 30

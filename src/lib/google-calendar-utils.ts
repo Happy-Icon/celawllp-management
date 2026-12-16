@@ -123,7 +123,7 @@ export function buildCourtAttendanceEvent(input: CourtAttendanceEventInput): Goo
     input.outcome ? `Outcome: ${input.outcome}` : null,
     input.notes ? `Notes: ${input.notes}` : null,
     "",
-    `Open in C & E Law Portal: ${cleanOrigin(input.appOrigin)}/matters/${input.matterId}`,
+    `Open in C & E Law Portal: ${cleanOrigin(input.appOrigin)}/workspace?tab=files&matterId=${input.matterId}`,
   ].filter((l): l is string => l !== null);
 
   const leadMinutes = Math.max(15, (input.reminderLeadHours || 24) * 60);
@@ -241,8 +241,8 @@ export function buildReminderEvent(input: ReminderEventInput): GoogleEventPayloa
     `Status: ${capitalize(input.status)}`,
     "",
     input.matterId
-      ? `Open Matter: ${cleanOrigin(input.appOrigin)}/matters/${input.matterId}`
-      : `Open Reminders: ${cleanOrigin(input.appOrigin)}/reminders`,
+      ? `Open Matter: ${cleanOrigin(input.appOrigin)}/workspace?tab=files&matterId=${input.matterId}`
+      : `Open Reminders: ${cleanOrigin(input.appOrigin)}/workspace?tab=reminders`,
   ].filter((l): l is string => l !== null);
 
   return {

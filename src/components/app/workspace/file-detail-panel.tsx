@@ -1,22 +1,32 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileUp, Shield, X } from "lucide-react";
+import { Archive, CheckCircle2, Download, FilePenLine, FileUp, Shield, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import { logWorkspaceFileAccess } from "@/server/modules/auth-audit.functions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/app/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  CorrectionRequestDialog,
+  type CorrectionEditableField,
+} from "@/components/app/workspace/correction-request-dialog";
 import { MatterFinancePanel } from "@/components/app/workspace/matter-finance-panel";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { downloadGeneratedPdf } from "@/lib/pdf-client";
+import { formatDate, formatDateTime, formatKsh } from "@/lib/format";
+import { generateWorkspaceReportPdf } from "@/server/modules/reports.functions";
 import type { MatterFileInput, MatterRegisterRow } from "@/server/management-db.server";
 import {
   advanceMatterStage,
   downloadMatterDocument,
+  evaluateMatterClosureChecklist,
   listCategoryStages,
   listMatterDocuments,
   listMatterStageHistory,
   listMatterStages,
+  requestMatterClosure,
+  updateMatterLegalStatus,
   uploadMatterDocument,
 } from "@/server/modules/file-register.functions";
 import {
@@ -72,6 +82,14 @@ export function FileDetailPanel({
   const [selectedSecretaryId, setSelectedSecretaryId] = useState("");
   const [revocationTargetId, setRevocationTargetId] = useState<string | null>(null);
   const [revocationReason, setRevocationReason] = useState("");
+  const [closureNotes, setClosureNotes] = useState("");
+  const [closureOverrideReason, setClosureOverrideReason] = useState("");
+  const [correctionTarget, setCorrectionTarget] = useState<{
+    entityType: "matter_record" | "stage_entry";
+    entityId: string;
+    title: string;
+    fields: CorrectionEditableField[];
+  } | null>(null);
 
   const stagesQuery = useQuery({
     queryKey: ["workspace-matter-stages", matter.category_code ?? matter.matter_type],
@@ -104,6 +122,55 @@ export function FileDetailPanel({
     queryKey: ["workspace-active-secretaries"],
     queryFn: () => listActiveSecretaries(),
     enabled: canInviteSecretary,
+  });
+
+  const closureChecklistQuery = useQuery({
+    queryKey: ["workspace-closure-checklist", matter.id],
+    queryFn: () => evaluateMatterClosureChecklist({ data: { matterId: matter.id } }),
+    enabled: canManageStages,
+  });
+
+  useEffect(() => {
+    void logWorkspaceFileAccess({
+      data: { matterId: matter.id, accessType: "matter_viewed" },
+    }).catch(() => undefined);
+  }, [matter.id]);
+
+  const legalStatusMutation = useMutation({
+    mutationFn: updateMatterLegalStatus,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-closure-checklist", matter.id] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+        onMatterUpdated(),
+      ]);
+      toast.success("Legal file status updated.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not update legal status.");
+    },
+  });
+
+  const closureMutation = useMutation({
+    mutationFn: requestMatterClosure,
+    onSuccess: async (res) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-closure-checklist", matter.id] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-closure-requests"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+        onMatterUpdated(),
+      ]);
+      setClosureNotes("");
+      setClosureOverrideReason("");
+      toast.success(
+        res.outcome === "closed"
+          ? "File marked CLOSED cleanly."
+          : "Closure request submitted for Administrator review.",
+      );
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not process closure request.");
+    },
   });
 
   const advanceMutation = useMutation({
@@ -163,6 +230,20 @@ export function FileDetailPanel({
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Download unavailable.");
+    },
+  });
+
+  const exportPdfMutation = useMutation({
+    mutationFn: async (reportType: "individual_file_dossier" | "case_progress") =>
+      generateWorkspaceReportPdf({
+        data: { reportType, matterId: matter.id },
+      }),
+    onSuccess: (res) => {
+      downloadGeneratedPdf(res);
+      toast.success(`Downloaded ${res.filename}`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "PDF generation failed.");
     },
   });
 
@@ -282,9 +363,29 @@ export function FileDetailPanel({
             {matter.responsible_lawyer_name ?? "Assigned"} · Opened {formatDate(matter.opened_on)}
           </p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          <X className="h-4 w-4" /> Close File View
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportPdfMutation.isPending}
+            onClick={() => exportPdfMutation.mutate("individual_file_dossier")}
+          >
+            <Download className="h-4 w-4" /> Dossier PDF
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportPdfMutation.isPending}
+            onClick={() => exportPdfMutation.mutate("case_progress")}
+          >
+            <Download className="h-4 w-4" /> Progress PDF
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            <X className="h-4 w-4" /> Close File View
+          </Button>
+        </div>
       </div>
 
       <Tabs value={detailTab} onValueChange={setDetailTab} className="space-y-3">
@@ -303,7 +404,47 @@ export function FileDetailPanel({
 
         <TabsContent value="overview">
           <div className="space-y-4 rounded-lg border bg-card p-5">
-            <h3 className="text-base font-semibold">Matter Overview</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold">Matter Overview</h3>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setCorrectionTarget({
+                    entityType: "matter_record",
+                    entityId: matter.id,
+                    title: `${matter.matter_number} Metadata`,
+                    fields: [
+                      { key: "title", label: "Matter Title", initialValue: matter.title },
+                      {
+                        key: "external_case_number",
+                        label: "Court Case Number",
+                        initialValue: matter.external_case_number ?? "",
+                      },
+                      {
+                        key: "opposing_party",
+                        label: "Opposing Party",
+                        initialValue: matter.opposing_party ?? "",
+                      },
+                      {
+                        key: "court_or_registry",
+                        label: "Court / Registry",
+                        initialValue: matter.court_or_registry ?? "",
+                      },
+                      {
+                        key: "brief_description",
+                        label: "Brief Description",
+                        initialValue: matter.brief_description ?? "",
+                        multiline: true,
+                      },
+                    ],
+                  })
+                }
+              >
+                <FilePenLine className="h-3.5 w-3.5" /> Request Correction
+              </Button>
+            </div>
             <dl className="grid gap-4 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-xs font-medium text-muted-foreground">Client</dt>
@@ -350,6 +491,128 @@ export function FileDetailPanel({
               <div>
                 <p className="text-xs font-medium text-muted-foreground">Brief Description</p>
                 <p className="mt-0.5 text-sm">{matter.brief_description}</p>
+              </div>
+            )}
+
+            {canManageStages && (
+              <div className="space-y-3 border-t pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-semibold">Case Closure &amp; Archiving Checklist</h4>
+                    <p className="text-xs text-muted-foreground">
+                      Legal closure and financial settlement are tracked separately. Unpaid matters
+                      may be marked Concluded while Financial Status remains Outstanding.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={legalStatusMutation.isPending}
+                      onClick={() =>
+                        legalStatusMutation.mutate({
+                          data: {
+                            matterId: matter.id,
+                            newStatus: "concluded",
+                            notes: closureNotes || null,
+                          },
+                        })
+                      }
+                    >
+                      Mark Legally Concluded
+                    </Button>
+                    {isAdmin &&
+                      (matter.legal_status === "closed" || matter.legal_status === "concluded") && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={legalStatusMutation.isPending}
+                          onClick={() =>
+                            legalStatusMutation.mutate({
+                              data: {
+                                matterId: matter.id,
+                                newStatus: "archived",
+                                notes: closureNotes || null,
+                              },
+                            })
+                          }
+                        >
+                          <Archive className="h-3.5 w-3.5" /> Archive File
+                        </Button>
+                      )}
+                  </div>
+                </div>
+
+                {closureChecklistQuery.data && (
+                  <div className="space-y-3 rounded-md border bg-muted/20 p-3.5 text-xs">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <ChecklistRow
+                        ok={closureChecklistQuery.data.is_legally_concluded}
+                        label="1. Matter marked as legally concluded"
+                      />
+                      <ChecklistRow
+                        ok={!closureChecklistQuery.data.has_outstanding_legal_fees}
+                        label={`2. No outstanding legal fees (${formatKsh(closureChecklistQuery.data.legal_fees_outstanding)} due)`}
+                      />
+                      <ChecklistRow
+                        ok={closureChecklistQuery.data.client_funds_and_disbursements_reconciled}
+                        label="3. Client funds & disbursements reconciled"
+                      />
+                      <ChecklistRow
+                        ok={closureChecklistQuery.data.has_required_documents}
+                        label={`4. Required documents uploaded (${closureChecklistQuery.data.document_count} attached)`}
+                      />
+                      <ChecklistRow
+                        ok={!closureChecklistQuery.data.has_outstanding_financial_obligations}
+                        label={`5. No outstanding obligations (${closureChecklistQuery.data.open_attendance_fee_tasks} open fee tasks)`}
+                      />
+                    </div>
+
+                    {matter.legal_status !== "closed" && matter.legal_status !== "archived" && (
+                      <div className="grid gap-2 pt-2 md:grid-cols-2">
+                        <Input
+                          maxLength={1000}
+                          value={closureNotes}
+                          onChange={(e) => setClosureNotes(e.target.value)}
+                          placeholder="Closure notes / remarks (optional)"
+                        />
+                        {isAdmin && closureChecklistQuery.data.requires_admin_override && (
+                          <Input
+                            maxLength={1000}
+                            value={closureOverrideReason}
+                            onChange={(e) => setClosureOverrideReason(e.target.value)}
+                            placeholder="Admin override reason (required to close with open items)"
+                          />
+                        )}
+                        <div className="md:col-span-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            loading={closureMutation.isPending}
+                            disabled={closureMutation.isPending}
+                            onClick={() =>
+                              closureMutation.mutate({
+                                data: {
+                                  matterId: matter.id,
+                                  notes: closureNotes || null,
+                                  overrideReason: closureOverrideReason || null,
+                                },
+                              })
+                            }
+                          >
+                            {closureChecklistQuery.data.can_mark_closed_directly
+                              ? "Close Legal File"
+                              : isAdmin && closureOverrideReason.trim()
+                                ? "Close File with Admin Override"
+                                : "Submit Closure Request for Admin Review"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -431,10 +694,42 @@ export function FileDetailPanel({
                     </span>
                   </div>
                   <p className="mt-1">{item.description}</p>
-                  <p className="mt-1 text-muted-foreground">
-                    By {item.actor_name ?? "Firm member"}
-                    {item.document_name ? ` · Document: ${item.document_name}` : ""}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                    <span>
+                      By {item.actor_name ?? "Firm member"}
+                      {item.document_name ? ` · Document: ${item.document_name}` : ""}
+                    </span>
+                    {item.action === "stage_advanced" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() =>
+                          setCorrectionTarget({
+                            entityType: "stage_entry",
+                            entityId: item.id,
+                            title: `Stage Entry (${item.new_stage ?? ""})`,
+                            fields: [
+                              {
+                                key: "new_stage",
+                                label: "Stage Code",
+                                initialValue: item.new_stage ?? "",
+                              },
+                              {
+                                key: "description",
+                                label: "Description",
+                                initialValue: item.description,
+                                multiline: true,
+                              },
+                            ],
+                          })
+                        }
+                      >
+                        <FilePenLine className="h-3 w-3" /> Request Correction
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -628,21 +923,23 @@ export function FileDetailPanel({
                           </Button>
                         </>
                       )}
-                      {access.status === "active" && !access.pending_revocation_request_id && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setRevocationTargetId(
-                              revocationTargetId === access.access_id ? null : access.access_id,
-                            );
-                            setRevocationReason("");
-                          }}
-                        >
-                          Request Revocation
-                        </Button>
-                      )}
+                      {!isSecretary &&
+                        access.status === "active" &&
+                        !access.pending_revocation_request_id && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setRevocationTargetId(
+                                revocationTargetId === access.access_id ? null : access.access_id,
+                              );
+                              setRevocationReason("");
+                            }}
+                          >
+                            Request Revocation
+                          </Button>
+                        )}
                     </div>
                   </div>
 
@@ -731,7 +1028,7 @@ export function FileDetailPanel({
         </TabsContent>
 
         {canAccessFinance && (
-          <TabsContent value="finance" forceMount className="print:block">
+          <TabsContent value="finance" className="print:block">
             <MatterFinancePanel
               matterId={matter.id}
               categoryCode={matter.category_code}
@@ -742,6 +1039,40 @@ export function FileDetailPanel({
           </TabsContent>
         )}
       </Tabs>
+
+      {correctionTarget && (
+        <CorrectionRequestDialog
+          open={Boolean(correctionTarget)}
+          onOpenChange={(open) => {
+            if (!open) setCorrectionTarget(null);
+          }}
+          matterId={matter.id}
+          entityType={correctionTarget.entityType}
+          entityId={correctionTarget.entityId}
+          title={correctionTarget.title}
+          fields={correctionTarget.fields}
+          isAdmin={isAdmin}
+          onSubmitted={async () => {
+            await queryClient.invalidateQueries({
+              queryKey: ["workspace-stage-history", matter.id],
+            });
+            await onMatterUpdated();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ChecklistRow({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      {ok ? (
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+      ) : (
+        <XCircle className="h-4 w-4 shrink-0 text-amber-600" />
+      )}
+      <span>{label}</span>
     </div>
   );
 }

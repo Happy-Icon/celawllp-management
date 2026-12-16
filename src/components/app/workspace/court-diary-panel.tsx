@@ -6,23 +6,35 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
+  FilePenLine,
   History,
   List,
 } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarConflictBanner } from "@/components/app/calendar-conflict-banner";
 import { LoadingState } from "@/components/app/states";
+import {
+  CorrectionRequestDialog,
+  type CorrectionEditableField,
+} from "@/components/app/workspace/correction-request-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
+import { downloadGeneratedPdf } from "@/lib/pdf-client";
 import { formatDateTime, toNairobiIso } from "@/lib/format";
+import { generateWorkspaceReportPdf } from "@/server/modules/reports.functions";
 import type { MatterRegisterRow } from "@/server/management-db.server";
+import { listCategoryStages } from "@/server/modules/file-register.functions";
 import {
+  cancelCourtDiaryEvent,
   createCourtDiaryEvent,
   listAttendanceFeeTasks,
   listCourtAttendanceHistory,
   listCourtDiary,
   recordCourtAttendance,
+  rescheduleCourtDiaryEvent,
 } from "@/server/modules/court-diary.functions";
 
 type Outcome = "proceeded" | "adjourned" | "mentioned";
@@ -31,17 +43,22 @@ export function CourtDiaryPanel({
   matters,
   lawyerFilter,
   canAccessFinance,
+  isAdmin = false,
   onInspectMatter,
   onOpenLedger,
 }: {
   matters: MatterRegisterRow[];
   lawyerFilter: string;
   canAccessFinance: boolean;
+  isAdmin?: boolean;
   onInspectMatter: (matterId: string) => void;
   onOpenLedger?: (matterId: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "upcoming" | "past" | "cancelled">(
+    "all",
+  );
   const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -61,6 +78,23 @@ export function CourtDiaryPanel({
 
   const [activeAttendanceId, setActiveAttendanceId] = useState<string | null>(null);
   const [historyAttendanceId, setHistoryAttendanceId] = useState<string | null>(null);
+  const [rescheduleTargetId, setRescheduleTargetId] = useState<string | null>(null);
+  const [rescheduleLocal, setRescheduleLocal] = useState("");
+  const [rescheduleCourt, setRescheduleCourt] = useState("");
+  const [rescheduleVenue, setRescheduleVenue] = useState("");
+  const [reschedulePurpose, setReschedulePurpose] = useState("");
+  const [rescheduleExpectedStage, setRescheduleExpectedStage] = useState("");
+  const [rescheduleExpectedAction, setRescheduleExpectedAction] = useState("");
+  const [rescheduleReason, setRescheduleReason] = useState("");
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [correctionTarget, setCorrectionTarget] = useState<{
+    matterId: string;
+    entityType: "court_event" | "court_attendance";
+    entityId: string;
+    title: string;
+    fields: CorrectionEditableField[];
+  } | null>(null);
   const [outcome, setOutcome] = useState<Outcome>("proceeded");
   const [directions, setDirections] = useState("");
   const [nextAction, setNextAction] = useState("");
@@ -82,8 +116,9 @@ export function CourtDiaryPanel({
   });
 
   const feeTasksQuery = useQuery({
-    queryKey: ["workspace-attendance-fee-tasks"],
-    queryFn: () => listAttendanceFeeTasks(),
+    queryKey: ["workspace-attendance-fee-tasks", lawyerFilter],
+    queryFn: () =>
+      listAttendanceFeeTasks({ data: { responsibleAdvocate: lawyerFilter || null } }),
     enabled: canAccessFinance,
   });
 
@@ -91,6 +126,13 @@ export function CourtDiaryPanel({
     () => matters.find((m) => m.id === matterId) ?? null,
     [matters, matterId],
   );
+
+  const selectedCategoryStagesQuery = useQuery({
+    queryKey: ["workspace-matter-stages", selectedMatter?.category_code],
+    queryFn: () =>
+      listCategoryStages({ data: { categoryCode: selectedMatter!.category_code! } }),
+    enabled: Boolean(selectedMatter?.category_code),
+  });
   const scheduledStartIso = useMemo(() => {
     if (!scheduledLocal) return undefined;
     try {
@@ -109,7 +151,20 @@ export function CourtDiaryPanel({
       selectedMatter?.category_code === "succession_probate") &&
     !selectedMatter?.external_case_number;
 
-  const diaryRows = diaryQuery.data;
+  const diaryRows = useMemo(() => {
+    const raw = diaryQuery.data ?? [];
+    const nowMs = Date.now();
+    return raw.filter((row) => {
+      if (statusFilter === "cancelled") return row.status === "cancelled";
+      if (statusFilter === "upcoming") {
+        return row.status === "scheduled" && new Date(row.scheduled_at).getTime() >= nowMs;
+      }
+      if (statusFilter === "past") {
+        return row.status !== "cancelled" && new Date(row.scheduled_at).getTime() < nowMs;
+      }
+      return true;
+    });
+  }, [diaryQuery.data, statusFilter]);
 
   const calendarCells = useMemo(() => {
     const year = calendarMonth.getUTCFullYear();
@@ -175,6 +230,7 @@ export function CourtDiaryPanel({
         queryClient.invalidateQueries({ queryKey: ["workspace-attendance-history"] }),
         queryClient.invalidateQueries({ queryKey: ["workspace-notifications"] }),
         queryClient.invalidateQueries({ queryKey: ["workspace-attendance-fee-tasks"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
       ]);
       setActiveAttendanceId(null);
       setDirections("");
@@ -185,6 +241,62 @@ export function CourtDiaryPanel({
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not record attendance update.");
+    },
+  });
+
+  const rescheduleMutation = useMutation({
+    mutationFn: rescheduleCourtDiaryEvent,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-court-diary"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-notifications"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+      ]);
+      setRescheduleTargetId(null);
+      setRescheduleReason("");
+      toast.success("Court appearance rescheduled.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not reschedule court appearance.");
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: cancelCourtDiaryEvent,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-court-diary"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-notifications"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-attendance-fee-tasks"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+      ]);
+      setCancelTargetId(null);
+      setCancelReason("");
+      toast.success("Court appearance cancelled.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not cancel court appearance.");
+    },
+  });
+
+  const exportPdfMutation = useMutation({
+    mutationFn: async (
+      params:
+        | { reportType: "court_diary" }
+        | { reportType: "court_attendance"; matterId: string },
+    ) =>
+      generateWorkspaceReportPdf({
+        data:
+          params.reportType === "court_diary"
+            ? { reportType: "court_diary", lawyerId: lawyerFilter || null }
+            : { reportType: "court_attendance", matterId: params.matterId },
+      }),
+    onSuccess: (res) => {
+      downloadGeneratedPdf(res);
+      toast.success(`Downloaded ${res.filename}`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "PDF generation failed.");
     },
   });
 
@@ -268,6 +380,14 @@ export function CourtDiaryPanel({
             onClick={() => setViewMode("calendar")}
           >
             <Calendar className="h-4 w-4" /> Calendar
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={exportPdfMutation.isPending}
+            onClick={() => exportPdfMutation.mutate({ reportType: "court_diary" })}
+          >
+            <Download className="h-4 w-4" /> Diary PDF
           </Button>
           <Button type="button" onClick={() => setScheduleOpen((open) => !open)}>
             <CalendarPlus className="h-4 w-4" />
@@ -380,13 +500,32 @@ export function CourtDiaryPanel({
             >
               Expected case stage (optional)
             </label>
-            <Input
-              id="diary-expected-stage"
-              maxLength={80}
-              value={expectedStage}
-              onChange={(e) => setExpectedStage(e.target.value)}
-              placeholder="Optional"
-            />
+            {(selectedCategoryStagesQuery.data?.length ?? 0) > 0 ? (
+              <select
+                id="diary-expected-stage"
+                aria-label="Expected case stage"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                value={expectedStage}
+                onChange={(e) => setExpectedStage(e.target.value)}
+              >
+                <option value="">Select expected stage (optional)</option>
+                {(selectedCategoryStagesQuery.data ?? [])
+                  .filter((st) => st.is_enabled)
+                  .map((st) => (
+                    <option key={st.stage_code} value={st.stage_code}>
+                      {st.display_order}. {st.label}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <Input
+                id="diary-expected-stage"
+                maxLength={80}
+                value={expectedStage}
+                onChange={(e) => setExpectedStage(e.target.value)}
+                placeholder="Optional"
+              />
+            )}
           </div>
           <div className="space-y-1.5 md:col-span-2">
             <label
@@ -443,6 +582,26 @@ export function CourtDiaryPanel({
         </TabsList>
 
         <TabsContent value="diary">
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {(
+              [
+                ["all", "All Events"],
+                ["upcoming", "Upcoming"],
+                ["past", "Past"],
+                ["cancelled", "Cancelled"],
+              ] as const
+            ).map(([key, label]) => (
+              <Button
+                key={key}
+                type="button"
+                size="sm"
+                variant={statusFilter === key ? "default" : "outline"}
+                onClick={() => setStatusFilter(key)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
           {diaryQuery.isLoading ? (
             <LoadingState label="Loading court diary…" />
           ) : viewMode === "calendar" ? (
@@ -519,7 +678,7 @@ export function CourtDiaryPanel({
             </div>
           ) : (
             <div className="space-y-3">
-              {(diaryQuery.data ?? []).map((row) => (
+              {diaryRows.map((row) => (
                 <article
                   key={row.attendance_id}
                   className="rounded-lg border bg-card p-4 text-sm transition-colors hover:border-primary/40"
@@ -587,21 +746,224 @@ export function CourtDiaryPanel({
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => {
-                          setActiveAttendanceId(
-                            activeAttendanceId === row.attendance_id ? null : row.attendance_id,
-                          );
-                          setOutcome("proceeded");
-                          setDirections("");
-                          setNextAction("");
-                          setNextScheduledLocal("");
-                          setNote("");
-                        }}
+                        variant="outline"
+                        disabled={exportPdfMutation.isPending}
+                        onClick={() =>
+                          exportPdfMutation.mutate({
+                            reportType: "court_attendance",
+                            matterId: row.matter_id,
+                          })
+                        }
                       >
-                        Record Attendance
+                        <Download className="h-3.5 w-3.5" /> Attendance PDF
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setCorrectionTarget({
+                            matterId: row.matter_id,
+                            entityType: "court_event",
+                            entityId: row.attendance_id,
+                            title: `${row.matter_number} Court Date`,
+                            fields: [
+                              { key: "purpose", label: "Appearance Type", initialValue: row.purpose },
+                              {
+                                key: "court",
+                                label: "Court Station",
+                                initialValue: row.court ?? "",
+                              },
+                              { key: "venue", label: "Courtroom", initialValue: row.venue ?? "" },
+                              {
+                                key: "expected_stage",
+                                label: "Expected Stage",
+                                initialValue: row.expected_stage ?? "",
+                              },
+                              {
+                                key: "expected_action",
+                                label: "Expected Action",
+                                initialValue: row.expected_action ?? "",
+                              },
+                            ],
+                          })
+                        }
+                      >
+                        <FilePenLine className="h-3.5 w-3.5" /> Request Correction
+                      </Button>
+                      {row.status === "scheduled" && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setRescheduleTargetId(
+                                rescheduleTargetId === row.attendance_id ? null : row.attendance_id,
+                              );
+                              setCancelTargetId(null);
+                              setActiveAttendanceId(null);
+                              setRescheduleCourt(row.court ?? "");
+                              setRescheduleVenue(row.venue ?? "");
+                              setReschedulePurpose(row.purpose);
+                              setRescheduleExpectedStage(row.expected_stage ?? "");
+                              setRescheduleExpectedAction(row.expected_action ?? "");
+                              setRescheduleLocal("");
+                              setRescheduleReason("");
+                            }}
+                          >
+                            Reschedule
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setCancelTargetId(
+                                cancelTargetId === row.attendance_id ? null : row.attendance_id,
+                              );
+                              setRescheduleTargetId(null);
+                              setActiveAttendanceId(null);
+                              setCancelReason("");
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              setActiveAttendanceId(
+                                activeAttendanceId === row.attendance_id ? null : row.attendance_id,
+                              );
+                              setRescheduleTargetId(null);
+                              setCancelTargetId(null);
+                              setOutcome("proceeded");
+                              setDirections("");
+                              setNextAction("");
+                              setNextScheduledLocal("");
+                              setNote("");
+                            }}
+                          >
+                            Record Attendance
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
+
+                  {rescheduleTargetId === row.attendance_id && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        let nextIso: string;
+                        try {
+                          nextIso = toNairobiIso(rescheduleLocal);
+                        } catch {
+                          toast.error("Enter a valid new court date and time.");
+                          return;
+                        }
+                        rescheduleMutation.mutate({
+                          data: {
+                            attendanceId: row.attendance_id,
+                            newScheduledAt: nextIso,
+                            court: rescheduleCourt || null,
+                            venue: rescheduleVenue || null,
+                            purpose: reschedulePurpose,
+                            expectedStage: rescheduleExpectedStage || null,
+                            expectedAction: rescheduleExpectedAction,
+                            reason: rescheduleReason,
+                            requestId: crypto.randomUUID(),
+                          },
+                        });
+                      }}
+                      className="mt-4 grid gap-3 border-t pt-4 md:grid-cols-2"
+                    >
+                      <p className="text-xs font-semibold md:col-span-2">
+                        Reschedule Court Appearance
+                      </p>
+                      <Input
+                        required
+                        type="datetime-local"
+                        aria-label="New court date and time"
+                        value={rescheduleLocal}
+                        onChange={(e) => setRescheduleLocal(e.target.value)}
+                      />
+                      <Input
+                        required
+                        maxLength={200}
+                        value={reschedulePurpose}
+                        onChange={(e) => setReschedulePurpose(e.target.value)}
+                        placeholder="Appearance type"
+                      />
+                      <Input
+                        maxLength={160}
+                        value={rescheduleCourt}
+                        onChange={(e) => setRescheduleCourt(e.target.value)}
+                        placeholder="Court station"
+                      />
+                      <Input
+                        maxLength={160}
+                        value={rescheduleVenue}
+                        onChange={(e) => setRescheduleVenue(e.target.value)}
+                        placeholder="Courtroom"
+                      />
+                      <Input
+                        required
+                        maxLength={1000}
+                        value={rescheduleExpectedAction}
+                        onChange={(e) => setRescheduleExpectedAction(e.target.value)}
+                        placeholder="Expected action"
+                      />
+                      <Input
+                        required
+                        minLength={3}
+                        maxLength={500}
+                        value={rescheduleReason}
+                        onChange={(e) => setRescheduleReason(e.target.value)}
+                        placeholder="Reason for rescheduling (required)"
+                      />
+                      <div className="md:col-span-2">
+                        <Button type="submit" size="sm" loading={rescheduleMutation.isPending}>
+                          Save Reschedule
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+
+                  {cancelTargetId === row.attendance_id && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        cancelMutation.mutate({
+                          data: {
+                            attendanceId: row.attendance_id,
+                            reason: cancelReason,
+                            requestId: crypto.randomUUID(),
+                          },
+                        });
+                      }}
+                      className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4"
+                    >
+                      <Input
+                        required
+                        minLength={3}
+                        maxLength={500}
+                        className="max-w-md"
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="Reason for cancelling court date (required)"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        variant="destructive"
+                        loading={cancelMutation.isPending}
+                      >
+                        Confirm Cancel Court Date
+                      </Button>
+                    </form>
+                  )}
 
                   {activeAttendanceId === row.attendance_id && (
                     <form
@@ -698,6 +1060,48 @@ export function CourtDiaryPanel({
                               {entry.next_action ?? "Appearance"})
                             </p>
                           )}
+                          <div className="mt-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() =>
+                                setCorrectionTarget({
+                                  matterId: row.matter_id,
+                                  entityType: "court_attendance",
+                                  entityId: entry.id,
+                                  title: `${row.matter_number} Attendance Note`,
+                                  fields: [
+                                    {
+                                      key: "outcome",
+                                      label: "Outcome (proceeded/adjourned/mentioned)",
+                                      initialValue: entry.outcome,
+                                    },
+                                    {
+                                      key: "directions",
+                                      label: "Court Directions",
+                                      initialValue: entry.directions ?? "",
+                                      multiline: true,
+                                    },
+                                    {
+                                      key: "next_action",
+                                      label: "Next Action",
+                                      initialValue: entry.next_action ?? "",
+                                    },
+                                    {
+                                      key: "note",
+                                      label: "Attendance Notes",
+                                      initialValue: entry.note,
+                                      multiline: true,
+                                    },
+                                  ],
+                                })
+                              }
+                            >
+                              <FilePenLine className="h-3 w-3" /> Request Correction
+                            </Button>
+                          </div>
                         </div>
                       ))}
                       {!historyQuery.isLoading && (historyQuery.data?.length ?? 0) === 0 && (
@@ -707,7 +1111,7 @@ export function CourtDiaryPanel({
                   )}
                 </article>
               ))}
-              {!diaryQuery.isLoading && (diaryQuery.data?.length ?? 0) === 0 && (
+              {!diaryQuery.isLoading && diaryRows.length === 0 && (
                 <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
                   No scheduled court appearances for your authorized files.
                 </p>
@@ -737,9 +1141,16 @@ export function CourtDiaryPanel({
                     className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-xs"
                   >
                     <div>
-                      <p className="font-medium">
-                        {task.matter_number} — {task.matter_title} ({task.matter_type})
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium">
+                          {task.matter_number} — {task.matter_title} ({task.matter_type})
+                        </p>
+                        {task.is_criminal_attendance_fee && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            Criminal Per-Attendance Fee
+                          </Badge>
+                        )}
+                      </div>
                       <p className="text-muted-foreground">
                         {task.purpose} · {formatDateTime(task.scheduled_at)}
                         {task.court ? ` · ${task.court}` : ""}
@@ -763,6 +1174,27 @@ export function CourtDiaryPanel({
           </TabsContent>
         )}
       </Tabs>
+
+      {correctionTarget && (
+        <CorrectionRequestDialog
+          open={Boolean(correctionTarget)}
+          onOpenChange={(open) => {
+            if (!open) setCorrectionTarget(null);
+          }}
+          matterId={correctionTarget.matterId}
+          entityType={correctionTarget.entityType}
+          entityId={correctionTarget.entityId}
+          title={correctionTarget.title}
+          fields={correctionTarget.fields}
+          isAdmin={isAdmin}
+          onSubmitted={async () => {
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["workspace-court-diary"] }),
+              queryClient.invalidateQueries({ queryKey: ["workspace-attendance-history"] }),
+            ]);
+          }}
+        />
+      )}
     </div>
   );
 }

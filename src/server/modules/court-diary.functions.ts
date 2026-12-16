@@ -80,6 +80,35 @@ const decideRevocationSchema = z
   })
   .strict();
 
+const rescheduleDiaryEventSchema = z
+  .object({
+    attendanceId: z.string().uuid(),
+    newScheduledAt: z.string().datetime({ offset: true }),
+    court: nullableText(160),
+    venue: nullableText(160),
+    purpose: z.string().trim().min(1).max(200),
+    expectedStage: nullableText(80),
+    expectedAction: z.string().trim().min(1).max(1000),
+    reason: z.string().trim().min(3).max(500),
+    requestId: z.string().uuid(),
+  })
+  .strict();
+
+const cancelDiaryEventSchema = z
+  .object({
+    attendanceId: z.string().uuid(),
+    reason: z.string().trim().min(3).max(500),
+    requestId: z.string().uuid(),
+  })
+  .strict();
+
+const feeTaskFilterSchema = z
+  .object({
+    responsibleAdvocate: z.string().uuid().optional().nullable(),
+  })
+  .strict()
+  .optional();
+
 async function safely<T>(operation: () => Promise<T>, label: string): Promise<T> {
   try {
     return await operation();
@@ -271,12 +300,55 @@ export const markWorkspaceNotificationRead = createServerFn({ method: "POST" })
 
 export const listAttendanceFeeTasks = createServerFn({ method: "GET" })
   .middleware([requireManagementStagingAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((input: unknown) => feeTaskFilterSchema.parse(input))
+  .handler(async ({ data, context }) => {
     const actor = verifiedActor(context);
     return safely(
-      async () => (await import("@/server/management-db.server")).listAttendanceFeeTasks(actor),
+      async () =>
+        (await import("@/server/management-db.server")).listAttendanceFeeTasks(
+          actor,
+          data?.responsibleAdvocate ?? null,
+        ),
       "listAttendanceFeeTasks",
     );
+  });
+
+export const rescheduleCourtDiaryEvent = createServerFn({ method: "POST" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => rescheduleDiaryEventSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    const updated = await safely(
+      async () =>
+        (await import("@/server/management-db.server")).rescheduleCourtDiaryEvent(actor, data),
+      "rescheduleCourtDiaryEvent",
+    );
+    try {
+      const { syncCourtAttendanceToGoogle } = await import("@/lib/google-calendar.server");
+      await syncCourtAttendanceToGoogle(updated.attendance_id, process.env["MANAGEMENT_APP_URL"]);
+    } catch {
+      // Fault-tolerant Google Calendar bridge: local court diary reschedule already succeeded.
+    }
+    return updated;
+  });
+
+export const cancelCourtDiaryEvent = createServerFn({ method: "POST" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => cancelDiaryEventSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    const cancelled = await safely(
+      async () =>
+        (await import("@/server/management-db.server")).cancelCourtDiaryEvent(actor, data),
+      "cancelCourtDiaryEvent",
+    );
+    try {
+      const { syncCourtAttendanceToGoogle } = await import("@/lib/google-calendar.server");
+      await syncCourtAttendanceToGoogle(cancelled.attendance_id, process.env["MANAGEMENT_APP_URL"]);
+    } catch {
+      // Fault-tolerant Google Calendar bridge: local cancellation already succeeded.
+    }
+    return cancelled;
   });
 
 export const listPendingSecretaryAccess = createServerFn({ method: "GET" })

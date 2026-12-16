@@ -31,6 +31,7 @@ import { Route as AuthenticatedStatementsRouteImport } from './routes/_authentic
 import { Route as AuthenticatedUsersRouteImport } from './routes/_authenticated/users'
 import { Route as AuthenticatedWebsiteRouteImport } from './routes/_authenticated/website'
 import { Route as AuthenticatedWorkspaceRouteImport } from './routes/_authenticated/workspace'
+import { Route as ApiCalendarFeedRouteImport } from './routes/api/calendar-feed'
 import { Route as AuthenticatedClientsClientIdRouteImport } from './routes/_authenticated/clients.$clientId'
 import { Route as AuthenticatedMattersMatterIdRouteImport } from './routes/_authenticated/matters.$matterId'
 
@@ -145,6 +146,11 @@ const AuthenticatedWorkspaceRoute = AuthenticatedWorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiCalendarFeedRoute = ApiCalendarFeedRouteImport.update({
+  id: '/api/calendar-feed',
+  path: '/api/calendar-feed',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedClientsClientIdRoute =
   AuthenticatedClientsClientIdRouteImport.update({
     id: '/$clientId',
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof AuthenticatedUsersRoute
   '/website': typeof AuthenticatedWebsiteRoute
   '/workspace': typeof AuthenticatedWorkspaceRoute
+  '/api/calendar-feed': typeof ApiCalendarFeedRoute
   '/clients/$clientId': typeof AuthenticatedClientsClientIdRoute
   '/matters/$matterId': typeof AuthenticatedMattersMatterIdRoute
 }
@@ -205,6 +212,7 @@ export interface FileRoutesByTo {
   '/users': typeof AuthenticatedUsersRoute
   '/website': typeof AuthenticatedWebsiteRoute
   '/workspace': typeof AuthenticatedWorkspaceRoute
+  '/api/calendar-feed': typeof ApiCalendarFeedRoute
   '/clients/$clientId': typeof AuthenticatedClientsClientIdRoute
   '/matters/$matterId': typeof AuthenticatedMattersMatterIdRoute
 }
@@ -232,6 +240,7 @@ export interface FileRoutesById {
   '/_authenticated/users': typeof AuthenticatedUsersRoute
   '/_authenticated/website': typeof AuthenticatedWebsiteRoute
   '/_authenticated/workspace': typeof AuthenticatedWorkspaceRoute
+  '/api/calendar-feed': typeof ApiCalendarFeedRoute
   '/_authenticated/clients/$clientId': typeof AuthenticatedClientsClientIdRoute
   '/_authenticated/matters/$matterId': typeof AuthenticatedMattersMatterIdRoute
 }
@@ -259,6 +268,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/website'
     | '/workspace'
+    | '/api/calendar-feed'
     | '/clients/$clientId'
     | '/matters/$matterId'
   fileRoutesByTo: FileRoutesByTo
@@ -284,6 +294,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/website'
     | '/workspace'
+    | '/api/calendar-feed'
     | '/clients/$clientId'
     | '/matters/$matterId'
   id:
@@ -310,6 +321,7 @@ export interface FileRouteTypes {
     | '/_authenticated/users'
     | '/_authenticated/website'
     | '/_authenticated/workspace'
+    | '/api/calendar-feed'
     | '/_authenticated/clients/$clientId'
     | '/_authenticated/matters/$matterId'
   fileRoutesById: FileRoutesById
@@ -321,6 +333,7 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   LawyerApplicationRoute: typeof LawyerApplicationRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ApiCalendarFeedRoute: typeof ApiCalendarFeedRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -479,6 +492,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWorkspaceRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/calendar-feed': {
+      id: '/api/calendar-feed'
+      path: '/api/calendar-feed'
+      fullPath: '/api/calendar-feed'
+      preLoaderRoute: typeof ApiCalendarFeedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/clients/$clientId': {
       id: '/_authenticated/clients/$clientId'
       path: '/$clientId'
@@ -558,6 +578,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   LawyerApplicationRoute: LawyerApplicationRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ApiCalendarFeedRoute: ApiCalendarFeedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

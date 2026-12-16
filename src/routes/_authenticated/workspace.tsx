@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Bell, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { Badge } from "@/components/ui/badge";
@@ -9,9 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/app/states";
 import { CourtDiaryPanel } from "@/components/app/workspace/court-diary-panel";
+import { CorrectionsQueuePanel } from "@/components/app/workspace/corrections-queue-panel";
 import { DashboardOverview } from "@/components/app/workspace/dashboard-overview";
 import { FileDetailPanel } from "@/components/app/workspace/file-detail-panel";
 import { MatterFinancePanel } from "@/components/app/workspace/matter-finance-panel";
+import { RemindersPanel } from "@/components/app/workspace/reminders-panel";
+import { ReportsHubPanel } from "@/components/app/workspace/reports-hub-panel";
 import { formatDateTime } from "@/lib/format";
 import {
   canRoleAccessWorkspaceTab,
@@ -22,8 +25,10 @@ import {
   type WorkspaceTab,
 } from "@/lib/workspace-navigation";
 import {
+  decideMatterClosure,
   listActiveLawyers,
   listMatterCategories,
+  listMatterClosureRequests,
   listMatterDocuments,
   listMatterRegister,
   listWorkspaceClients,
@@ -34,8 +39,6 @@ import {
   decideSecretaryAccessRevocation,
   decideSecretaryFileInvite,
   listPendingSecretaryAccess,
-  listWorkspaceNotifications,
-  markWorkspaceNotificationRead,
 } from "@/server/modules/court-diary.functions";
 
 export const Route = createFileRoute("/_authenticated/workspace")({
@@ -63,7 +66,7 @@ function categoryHeading(filter: WorkspaceCategoryFilter, isSecretary: boolean):
 function WorkspacePage() {
   const queryClient = useQueryClient();
   const navigate = Route.useNavigate();
-  const { tab, category } = Route.useSearch();
+  const { tab, category, matterId: routeMatterId } = Route.useSearch();
   const activeTab: WorkspaceTab = tab ?? "dashboard";
   const activeCategory: WorkspaceCategoryFilter = category ?? "all";
   const { data: me } = useCurrentUser();
@@ -95,6 +98,11 @@ function WorkspacePage() {
   const [clientEmail, setClientEmail] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [clientIdNumber, setClientIdNumber] = useState("");
+  const [clientKraPin, setClientKraPin] = useState("");
+  const [clientPostalAddress, setClientPostalAddress] = useState("");
+  const [clientPhysicalAddress, setClientPhysicalAddress] = useState("");
+  const [clientNotes, setClientNotes] = useState("");
+  const [closureDecisionNotes, setClosureDecisionNotes] = useState<Record<string, string>>({});
 
   const [selectedClient, setSelectedClient] = useState("");
   const [categoryCode, setCategoryCode] = useState("civil_litigation");
@@ -111,8 +119,11 @@ function WorkspacePage() {
   });
 
   const clients = useQuery({
-    queryKey: ["workspace-clients", search],
-    queryFn: () => listWorkspaceClients({ data: { search } }),
+    queryKey: ["workspace-clients", search, lawyerFilter],
+    queryFn: () =>
+      listWorkspaceClients({
+        data: { search, responsibleAdvocate: lawyerFilter || null },
+      }),
     enabled: canRegister,
   });
 
@@ -130,20 +141,29 @@ function WorkspacePage() {
     enabled: isAdmin,
   });
 
-  const notifications = useQuery({
-    queryKey: ["workspace-notifications"],
-    queryFn: () => listWorkspaceNotifications(),
-  });
-
   const pendingAccessQuery = useQuery({
     queryKey: ["workspace-pending-secretary-access"],
     queryFn: () => listPendingSecretaryAccess(),
   });
 
-  const markReadMutation = useMutation({
-    mutationFn: markWorkspaceNotificationRead,
+  const closureRequestsQuery = useQuery({
+    queryKey: ["workspace-closure-requests"],
+    queryFn: () => listMatterClosureRequests(),
+    enabled: canRegister,
+  });
+
+  const decideClosureMutation = useMutation({
+    mutationFn: decideMatterClosure,
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["workspace-notifications"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspace-closure-requests"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-matters"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
+      ]);
+      toast.success("File closure decision saved.");
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not decide closure request.");
     },
   });
 
@@ -197,11 +217,34 @@ function WorkspacePage() {
     setSelectedMatterId(id);
   }
 
-  function closeMatter() {
+  const closeMatter = useCallback(() => {
     setSelectedMatterId(null);
     setMatterReturn(null);
     setDetailIntent("overview");
-  }
+    if (routeMatterId) {
+      void navigate({
+        to: "/workspace",
+        search:
+          activeTab === "files" && activeCategory !== "all"
+            ? { tab: activeTab, category: activeCategory }
+            : { tab: activeTab },
+        replace: true,
+      });
+    }
+  }, [routeMatterId, navigate, activeTab, activeCategory]);
+
+  // Open a matter deep-linked via NotificationBell (?matterId=...)
+  useEffect(() => {
+    if (!routeMatterId) return;
+    setDetailIntent("overview");
+    setMatterReturn({ tab: activeTab, category: activeCategory });
+    setSelectedMatterId(routeMatterId);
+  }, [routeMatterId, activeTab, activeCategory]);
+
+  // Clear cross-tab search filter when switching tabs so filters never leak silently
+  useEffect(() => {
+    setSearch("");
+  }, [activeTab]);
 
   // A file opens as its own page inside the current menu; leaving that menu closes it.
   useEffect(() => {
@@ -209,9 +252,10 @@ function WorkspacePage() {
     if (activeTab !== matterReturn.tab || activeCategory !== matterReturn.category) {
       closeMatter();
     }
-  }, [activeTab, activeCategory, selectedMatterId, matterReturn]);
+  }, [activeTab, activeCategory, selectedMatterId, matterReturn, closeMatter]);
 
   function startNewFile(filter: WorkspaceCategoryFilter) {
+    closeMatter();
     setCategoryCode(defaultCategoryCodeForFilter(filter));
     setMatterOpen(true);
     selectTab("files", filter);
@@ -226,6 +270,10 @@ function WorkspacePage() {
       setClientEmail("");
       setClientPhone("");
       setClientIdNumber("");
+      setClientKraPin("");
+      setClientPostalAddress("");
+      setClientPhysicalAddress("");
+      setClientNotes("");
       toast.success("Client registered.");
     },
     onError: () => toast.error("Client registration is unavailable."),
@@ -281,10 +329,6 @@ function WorkspacePage() {
     queryFn: () => listMatterDocuments({ data: { matterId: activeFinanceMatter!.id } }),
     enabled: Boolean(activeFinanceMatter?.id) && canRegister && activeTab === "finance",
   });
-  const unreadNotifications = useMemo(
-    () => (notifications.data ?? []).filter((item) => item.read_at === null),
-    [notifications.data],
-  );
   const pendingAccessItems = useMemo(
     () => pendingAccessQuery.data ?? [],
     [pendingAccessQuery.data],
@@ -297,12 +341,12 @@ function WorkspacePage() {
         fullName: clientName,
         clientType,
         idNumber: clientIdNumber || null,
-        kraPin: null,
+        kraPin: clientKraPin || null,
         phone: clientPhone || null,
         email: clientEmail || null,
-        postalAddress: null,
-        physicalAddress: null,
-        notes: null,
+        postalAddress: clientPostalAddress || null,
+        physicalAddress: clientPhysicalAddress || null,
+        notes: clientNotes || null,
       },
     });
   }
@@ -375,26 +419,31 @@ function WorkspacePage() {
         </div>
       </header>
 
-      {!selectedMatter && isAdmin && activeTab !== "approvals" && pendingAccessItems.length > 0 && (
-        <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
-          <div>
-            <p className="font-semibold">
-              {pendingAccessItems.length} Secretary Access Action
-              {pendingAccessItems.length === 1 ? "" : "s"} Awaiting Approval
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Review pending file invitations or access revocation requests from firm lawyers.
-            </p>
-          </div>
-          <Button type="button" size="sm" onClick={() => selectTab("approvals")}>
-            Review Approvals
-          </Button>
-        </section>
-      )}
+      {!selectedMatter &&
+        isAdmin &&
+        activeTab !== "approvals" &&
+        activeTab !== "dashboard" &&
+        pendingAccessItems.length > 0 && (
+          <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
+            <div>
+              <p className="font-semibold">
+                {pendingAccessItems.length} Secretary Access Action
+                {pendingAccessItems.length === 1 ? "" : "s"} Awaiting Approval
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Review pending file invitations or access revocation requests from firm lawyers.
+              </p>
+            </div>
+            <Button type="button" size="sm" onClick={() => selectTab("approvals")}>
+              Review Approvals
+            </Button>
+          </section>
+        )}
 
       {!selectedMatter &&
         isSecretary &&
         activeTab !== "approvals" &&
+        activeTab !== "dashboard" &&
         pendingAccessItems.length > 0 && (
           <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
             <div>
@@ -417,51 +466,6 @@ function WorkspacePage() {
             </Button>
           </section>
         )}
-
-      {!selectedMatter && unreadNotifications.length > 0 && (
-        <section className="no-print space-y-2 rounded-lg border bg-card p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Bell className="h-4 w-4 text-primary" />
-            <span>Workspace Updates ({unreadNotifications.length})</span>
-          </div>
-          <div className="space-y-2">
-            {unreadNotifications.slice(0, 5).map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-xs"
-              >
-                <div>
-                  <p className="font-medium">
-                    {item.matter_number} — {item.matter_title}
-                    {item.outcome ? ` (${item.outcome})` : ""}
-                  </p>
-                  <p className="text-muted-foreground">
-                    {item.message ?? item.note} · {formatDateTime(item.created_at)}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openMatter(item.matter_id)}
-                  >
-                    Open File
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={markReadMutation.isPending}
-                    onClick={() => markReadMutation.mutate({ data: { notificationId: item.id } })}
-                  >
-                    Mark Read
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {!selectedMatter && (clients.isError || matters.isError || lawyers.isError) && (
         <div role="alert" className="no-print rounded-md border border-destructive/50 p-4 text-sm">
@@ -639,14 +643,131 @@ function WorkspacePage() {
               ))}
             </div>
           )}
+
+          {canRegister && (
+            <div className="space-y-3 pt-4">
+              <div>
+                <h3 className="text-base font-semibold">Pending File Closure Requests</h3>
+                <p className="text-xs text-muted-foreground">
+                  Files with remaining financial or document checklist items require Administrator
+                  approval before marking Closed.
+                </p>
+              </div>
+              {(closureRequestsQuery.data ?? []).filter((r) => r.status === "pending").length ===
+              0 ? (
+                <div className="rounded-lg border bg-card p-4 text-xs text-muted-foreground">
+                  No pending file closure requests.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {(closureRequestsQuery.data ?? [])
+                    .filter((r) => r.status === "pending")
+                    .map((req) => (
+                      <article key={req.id} className="rounded-lg border bg-card p-4 text-xs">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold">
+                              {req.matter_number} — {req.matter_title}
+                            </p>
+                            <p className="text-muted-foreground">
+                              Requested by {req.requested_by_name ?? "Lawyer"} ·{" "}
+                              {formatDateTime(req.requested_at)} · Financial status:{" "}
+                              {req.checklist_snapshot.financial_status}
+                            </p>
+                            {req.notes && <p>Notes: {req.notes}</p>}
+                          </div>
+                          {isAdmin && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Input
+                                className="h-8 w-56 text-xs"
+                                value={closureDecisionNotes[req.id] ?? ""}
+                                onChange={(e) =>
+                                  setClosureDecisionNotes((prev) => ({
+                                    ...prev,
+                                    [req.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Decision reason (required)"
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={
+                                  decideClosureMutation.isPending ||
+                                  !(closureDecisionNotes[req.id] ?? "").trim()
+                                }
+                                onClick={() =>
+                                  decideClosureMutation.mutate({
+                                    data: {
+                                      requestId: req.id,
+                                      decision: "approved",
+                                      decisionNotes: (closureDecisionNotes[req.id] ?? "").trim(),
+                                    },
+                                  })
+                                }
+                              >
+                                Approve Closure
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  decideClosureMutation.isPending ||
+                                  !(closureDecisionNotes[req.id] ?? "").trim()
+                                }
+                                onClick={() =>
+                                  decideClosureMutation.mutate({
+                                    data: {
+                                      requestId: req.id,
+                                      decision: "rejected",
+                                      decisionNotes: (closureDecisionNotes[req.id] ?? "").trim(),
+                                    },
+                                  })
+                                }
+                              >
+                                Reject
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="border-t pt-6">
+            <CorrectionsQueuePanel
+              isAdmin={isAdmin}
+              currentUserId={me?.user.id ?? ""}
+              onInspectMatter={(id) => openMatter(id)}
+            />
+          </div>
         </section>
       ) : activeTab === "diary" ? (
         <CourtDiaryPanel
           matters={allMatters}
           lawyerFilter={lawyerFilter}
           canAccessFinance={canRegister}
+          isAdmin={isAdmin}
           onInspectMatter={(id) => openMatter(id)}
           onOpenLedger={(id) => openMatter(id, "finance")}
+        />
+      ) : activeTab === "reminders" ? (
+        <RemindersPanel
+          isAdmin={isAdmin}
+          isSecretary={isSecretary}
+          lawyerFilter={lawyerFilter}
+          onInspectMatter={(id) => openMatter(id)}
+        />
+      ) : activeTab === "reports" ? (
+        <ReportsHubPanel
+          role={isAdmin ? "admin" : isLawyer ? "advocate" : "secretary"}
+          matters={allMatters}
+          clients={clients.data ?? []}
+          lawyers={activeLawyers}
+          defaultLawyerId={lawyerFilter}
         />
       ) : activeTab === "clients" ? (
         <section className="no-print space-y-5">
@@ -707,6 +828,11 @@ function WorkspacePage() {
                 placeholder="Identity / Registration number (optional)"
               />
               <Input
+                value={clientKraPin}
+                onChange={(event) => setClientKraPin(event.target.value)}
+                placeholder="KRA PIN (optional)"
+              />
+              <Input
                 type="tel"
                 value={clientPhone}
                 onChange={(event) => setClientPhone(event.target.value)}
@@ -717,6 +843,22 @@ function WorkspacePage() {
                 value={clientEmail}
                 onChange={(event) => setClientEmail(event.target.value)}
                 placeholder="Email (optional)"
+              />
+              <Input
+                value={clientPostalAddress}
+                onChange={(event) => setClientPostalAddress(event.target.value)}
+                placeholder="Postal address (optional)"
+              />
+              <Input
+                value={clientPhysicalAddress}
+                onChange={(event) => setClientPhysicalAddress(event.target.value)}
+                placeholder="Physical address (optional)"
+              />
+              <Input
+                className="md:col-span-2"
+                value={clientNotes}
+                onChange={(event) => setClientNotes(event.target.value)}
+                placeholder="Client notes (optional)"
               />
               <div className="md:col-span-2">
                 <Button loading={clientMutation.isPending}>
@@ -919,29 +1061,16 @@ function WorkspacePage() {
                 placeholder="Search file, client, or court number"
               />
               {canRegister && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setClientOpen(true);
-                      selectTab("clients");
-                    }}
-                  >
-                    Register Client
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      if (!matterOpen) {
-                        setCategoryCode(defaultCategoryCodeForFilter(activeCategory));
-                      }
-                      setMatterOpen((open) => !open);
-                    }}
-                  >
-                    {matterOpen ? "Close File Form" : "Open File"}
-                  </Button>
-                </>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setClientOpen(true);
+                    selectTab("clients");
+                  }}
+                >
+                  Register Client
+                </Button>
               )}
             </div>
           </div>
@@ -951,7 +1080,17 @@ function WorkspacePage() {
               onSubmit={submitMatter}
               className="grid gap-3 rounded-lg border bg-card p-5 md:grid-cols-2"
             >
-              <h3 className="text-base font-medium md:col-span-2">Open Legal File</h3>
+              <div className="flex items-center justify-between md:col-span-2">
+                <h3 className="text-base font-medium">Open Legal File</h3>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setMatterOpen(false)}
+                >
+                  Close Form
+                </Button>
+              </div>
               <select
                 required
                 aria-label="Client"

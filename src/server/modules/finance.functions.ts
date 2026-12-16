@@ -34,7 +34,7 @@ const methodDetailsSchema = z.discriminatedUnion("method", [
 const postingSchema = z
   .object({
     matterId: z.string().uuid(),
-    entryKind: z.enum(["receipt", "expense"]),
+    entryKind: z.enum(["receipt", "expense", "refund"]),
     purpose: z.string().trim().min(1).max(200),
     fundClass: z.enum(["legal_fee", "client_funds", "third_party_disbursement"]),
     amount: decimalAmount,
@@ -42,6 +42,13 @@ const postingSchema = z
     reference: z.string().trim().max(120).nullable(),
     evidenceDocumentId: z.string().uuid().nullable(),
     requestId: z.string().uuid(),
+  })
+  .strict();
+
+const togglePostingSchema = z
+  .object({
+    enabled: z.boolean(),
+    reason: z.string().trim().min(3).max(400),
   })
   .strict();
 
@@ -232,5 +239,21 @@ export const postFinancialTransactionV2 = createServerFn({ method: "POST" })
       async () =>
         (await import("@/server/management-db.server")).postFinancialTransactionV2(actor, input),
       "postFinancialTransactionV2",
+    );
+  });
+
+export const setFinancialPostingEnabled = createServerFn({ method: "POST" })
+  .middleware([requireManagementStagingAuth])
+  .inputValidator((input: unknown) => togglePostingSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const actor = verifiedActor(context);
+    return safely(
+      async () =>
+        (await import("@/server/management-db.server")).setFinancialPostingEnabled(
+          actor,
+          data.enabled,
+          data.reason,
+        ),
+      "setFinancialPostingEnabled",
     );
   });

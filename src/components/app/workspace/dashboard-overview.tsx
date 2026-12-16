@@ -23,8 +23,11 @@ export function DashboardOverview({
   onOpenFinance?: () => void;
 }) {
   const dashboardQuery = useQuery({
-    queryKey: ["workspace-dashboard"],
-    queryFn: () => readWorkspaceDashboard(),
+    queryKey: ["workspace-dashboard", selectedLawyerId || null],
+    queryFn: () =>
+      readWorkspaceDashboard({
+        data: selectedLawyerId ? { inspectLawyerId: selectedLawyerId } : undefined,
+      }),
   });
 
   if (dashboardQuery.isLoading) {
@@ -132,6 +135,21 @@ export function DashboardOverview({
                   </Button>
                 )}
               </div>
+              <StatCard
+                label="Pending Closure Requests"
+                value={String(ind.pending_closure_requests ?? 0)}
+                onClick={onOpenApprovals}
+              />
+              <StatCard
+                label="Pending Corrections"
+                value={String(ind.pending_correction_requests ?? 0)}
+                onClick={onOpenApprovals}
+              />
+              <StatCard
+                label="Failed Email Reminders"
+                value={String(ind.failed_reminders ?? 0)}
+                valueClassName={(ind.failed_reminders ?? 0) > 0 ? "text-destructive" : undefined}
+              />
             </div>
           </div>
 
@@ -237,49 +255,67 @@ export function DashboardOverview({
   if (data.role === "advocate") {
     const ind = data.indicators;
     return (
-      <section className="no-print grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <StatCard
-          label="My Active Files"
-          value={String(ind.active_files)}
-          onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
-        />
-        <StatCard
-          label="Upcoming Court Dates"
-          value={String(ind.upcoming_court_appearances)}
-          onClick={onOpenDiary}
-        />
-        <StatCard
-          label="Total Billed / Agreed"
-          value={formatKsh(ind.total_billed_fees)}
-          onClick={onOpenFinance}
-        />
-        <StatCard
-          label="Payments Received"
-          value={formatKsh(ind.total_payments_received)}
-          onClick={onOpenFinance}
-        />
-        <StatCard
-          label="Outstanding Balance"
-          value={formatKsh(ind.outstanding_balances)}
-          valueClassName="text-[#9A7B2D]"
-          onClick={onOpenFinance}
-        />
-        <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
-          <div>
-            <p className="text-xs text-muted-foreground">Pending Invitations</p>
-            <p className="mt-1 text-xl font-semibold">{ind.pending_invitations}</p>
-          </div>
-          {ind.pending_invitations > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="mt-2 h-7 text-xs"
-              onClick={onOpenApprovals}
-            >
-              View Status
+      <section className="no-print space-y-3">
+        {data.inspected_lawyer_id && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
+            <span>
+              Inspecting individual portal for{" "}
+              <strong>{data.inspected_lawyer_name ?? "Selected Lawyer"}</strong>
+            </span>
+            <Button type="button" size="sm" variant="outline" onClick={() => onInspectLawyer("")}>
+              Return to Firm Overview
             </Button>
-          )}
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+          <StatCard
+            label={data.inspected_lawyer_id ? "Lawyer Active Files" : "My Active Files"}
+            value={String(ind.active_files)}
+            onClick={onOpenFiles ? () => onOpenFiles("all") : undefined}
+          />
+          <StatCard
+            label="Upcoming Court Dates"
+            value={String(ind.upcoming_court_appearances)}
+            onClick={onOpenDiary}
+          />
+          <StatCard
+            label="Total Billed / Agreed"
+            value={formatKsh(ind.total_billed_fees)}
+            onClick={onOpenFinance}
+          />
+          <StatCard
+            label="Payments Received"
+            value={formatKsh(ind.total_payments_received)}
+            onClick={onOpenFinance}
+          />
+          <StatCard
+            label="Outstanding Balance"
+            value={formatKsh(ind.outstanding_balances)}
+            valueClassName="text-[#9A7B2D]"
+            onClick={onOpenFinance}
+          />
+          <StatCard
+            label="Unread Notices"
+            value={String(ind.unread_notifications)}
+            onClick={onOpenDiary}
+          />
+          <div className="flex flex-col justify-between rounded-lg border bg-card p-3.5 text-sm">
+            <div>
+              <p className="text-xs text-muted-foreground">Pending Invitations</p>
+              <p className="mt-1 text-xl font-semibold">{ind.pending_invitations}</p>
+            </div>
+            {ind.pending_invitations > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mt-2 h-7 text-xs"
+                onClick={onOpenApprovals}
+              >
+                View Status
+              </Button>
+            )}
+          </div>
         </div>
       </section>
     );

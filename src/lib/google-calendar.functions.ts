@@ -51,6 +51,7 @@ export const getGoogleCalendarStatus = createServerFn({ method: "GET" })
         syncEnabled: false,
         lastSyncedAt: null,
         lastError: null,
+        needsReconnect: false,
         syncedEventsCount: 0,
       };
     }
@@ -87,6 +88,9 @@ export const getGoogleCalendarStatus = createServerFn({ method: "GET" })
       syncEnabled: conn?.sync_enabled ?? false,
       lastSyncedAt: conn?.last_synced_at ?? null,
       lastError: conn?.last_error ?? null,
+      needsReconnect: Boolean(
+        conn?.last_error && /invalid_grant|expired|revoked|reconnect/i.test(conn.last_error),
+      ),
       syncedEventsCount: syncedCount ?? 0,
     };
   });

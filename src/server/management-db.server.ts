@@ -1,6 +1,13 @@
 import postgres from "postgres";
+import type { CorrectionEntityType, JsonObject } from "@/lib/correction-diff";
 import { parseManagementDatabaseUrl } from "@/lib/management-db-config.mjs";
 import type { WorkspaceIdentityRow } from "@/lib/workspace-identity";
+import {
+  encryptPii,
+  isPiiEncryptionConfigured,
+  maskIdNumber,
+  maskKraPin,
+} from "./pii-crypto.server";
 
 let database: ReturnType<typeof postgres> | undefined;
 let roleVerifiedForEnv: "local" | "production" | "staging" | null = null;
@@ -315,7 +322,7 @@ export interface AuthorizedDocumentDownload {
 
 export interface FinancialPostingInput {
   matterId: string;
-  entryKind: "receipt" | "expense";
+  entryKind: "receipt" | "expense" | "refund";
   purpose: string;
   fundClass: "legal_fee" | "client_funds" | "third_party_disbursement";
   amount: string;
@@ -373,7 +380,7 @@ export interface FinancialStatementMethodDetails {
 
 export interface FinancialStatementTransaction {
   id: string;
-  entry_kind: "receipt" | "expense";
+  entry_kind: "receipt" | "expense" | "refund" | "reversal";
   purpose: string;
   fund_class: "legal_fee" | "client_funds" | "third_party_disbursement";
   amount: number;
@@ -386,6 +393,9 @@ export interface FinancialStatementTransaction {
   actor_name: string | null;
   evidence_document_id: string | null;
   verification: "cleared" | "rejected" | null;
+  reverses_posting_id?: string | null;
+  supersedes_posting_id?: string | null;
+  is_reversed?: boolean;
 }
 
 export interface FinancialStatementAgreementTotals {
@@ -408,6 +418,31 @@ export interface FinancialStatementTotals {
   pending_cheque_amount: number;
 }
 
+export interface FinancialStatementFundClassSummaries {
+  legal_fee: {
+    billed: number;
+    received: number;
+    expenses: number;
+    refunds: number;
+    net_received: number;
+    outstanding: number;
+  };
+  client_funds: {
+    billed: number;
+    received: number;
+    expenses: number;
+    refunds: number;
+    balance: number;
+  };
+  third_party_disbursement: {
+    billed: number;
+    received: number;
+    expenses: number;
+    refunds: number;
+    balance: number;
+  };
+}
+
 export interface FinancialStatement {
   firm_name: string;
   generated_at: string;
@@ -419,6 +454,14 @@ export interface FinancialStatement {
   legal_status: string;
   financial_status:
     "NOT BILLED" | "PARTIALLY PAID" | "PAID IN FULL" | "OUTSTANDING" | "REFUND PENDING";
+  trust_reconciled?: boolean;
+  fund_class_summaries?: FinancialStatementFundClassSummaries;
+  refund_totals?: {
+    legal_fee_refunds: number;
+    client_funds_refunds: number;
+    third_party_refunds: number;
+    total_refunds: number;
+  };
   client_name: string;
   responsible_lawyer_name: string | null;
   posting_enabled: boolean;
@@ -533,6 +576,10 @@ export type WorkspaceDashboardData =
         outstanding_balances: number;
         pending_secretary_approvals: number;
         pending_lawyer_approvals: number;
+        pending_closure_requests?: number;
+        pending_correction_requests?: number;
+        failed_reminders?: number;
+        upcoming_reminders?: number;
       };
       lawyers: Array<{
         lawyer_id: string;
@@ -546,6 +593,8 @@ export type WorkspaceDashboardData =
     }
   | {
       role: "advocate";
+      inspected_lawyer_id?: string | null;
+      inspected_lawyer_name?: string | null;
       indicators: {
         active_files: number;
         upcoming_court_appearances: number;
@@ -554,6 +603,7 @@ export type WorkspaceDashboardData =
         outstanding_balances: number;
         unread_notifications: number;
         pending_invitations: number;
+        upcoming_reminders?: number;
       };
     }
   | {
@@ -566,6 +616,46 @@ export type WorkspaceDashboardData =
         unread_notifications: number;
       };
     };
+
+export interface MatterClosureChecklist {
+  matter_id: string;
+  legal_status: string;
+  financial_status: string;
+  current_stage: string | null;
+  is_legally_concluded: boolean;
+  has_outstanding_legal_fees: boolean;
+  legal_fees_outstanding: number;
+  client_funds_balance: number;
+  third_party_balance: number;
+  pending_cheque_amount: number;
+  client_funds_and_disbursements_reconciled: boolean;
+  has_required_documents: boolean;
+  document_count: number;
+  open_attendance_fee_tasks: number;
+  pending_court_events: number;
+  has_outstanding_financial_obligations: boolean;
+  can_mark_concluded: boolean;
+  can_mark_closed_directly: boolean;
+  requires_admin_override: boolean;
+}
+
+export interface MatterClosureRequestRow {
+  id: string;
+  matter_id: string;
+  matter_number: string;
+  matter_title: string;
+  requested_status: string;
+  checklist_snapshot: MatterClosureChecklist;
+  notes: string | null;
+  override_reason: string | null;
+  status: "pending" | "approved" | "rejected";
+  requested_by: string;
+  requested_by_name: string | null;
+  requested_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_notes: string | null;
+}
 
 export interface WorkspaceAuditEventRow {
   source: string;
@@ -583,10 +673,82 @@ export interface AttendanceFeeTaskRow {
   matter_number: string;
   matter_title: string;
   matter_type: string;
+  category_code?: string | null;
+  is_criminal_attendance_fee?: boolean;
   scheduled_at: string;
   court: string | null;
   purpose: string;
   created_at: string;
+}
+
+export interface EmailReminderRow {
+  id: string;
+  matter_id: string;
+  matter_number: string;
+  matter_title: string;
+  attendance_id: string | null;
+  recipient_user_id: string;
+  recipient_name: string | null;
+  recipient_email: string;
+  recipient_role: "advocate" | "secretary" | "admin";
+  reminder_kind: string;
+  milestone_days: number | null;
+  court_scheduled_at: string | null;
+  scheduled_send_at: string;
+  status: "pending" | "processing" | "sent" | "retrying" | "failed" | "cancelled";
+  attempt_count: number;
+  max_attempts: number;
+  next_retry_at: string | null;
+  last_error: string | null;
+  sent_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  payload_snapshot: Record<string, string | number | boolean | null>;
+}
+
+export interface CorrectionRequestRow {
+  id: string;
+  matter_id: string;
+  matter_number: string;
+  matter_title: string;
+  entity_type: CorrectionEntityType;
+  entity_id: string;
+  reason: string;
+  original_snapshot: JsonObject;
+  proposed_changes: JsonObject;
+  status: "pending" | "approved" | "rejected";
+  requested_by: string;
+  requested_by_name: string | null;
+  requested_at: string;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_notes: string | null;
+  applied_version_id: string | null;
+}
+
+export interface RecordVersionRow {
+  id: string;
+  matter_id: string;
+  entity_type: CorrectionEntityType;
+  entity_id: string;
+  version_number: number;
+  old_snapshot: JsonObject;
+  new_snapshot: JsonObject;
+  change_source: "correction_approved" | "admin_direct_amendment";
+  correction_request_id: string | null;
+  reason: string;
+  approved_by: string;
+  approved_by_name: string | null;
+  approved_at: string;
+}
+
+async function withSystemExecutor<T>(
+  operation: (sql: ReturnType<typeof postgres>) => Promise<T>,
+): Promise<T> {
+  const { sql, environment } = managementDatabase();
+  await assertRestrictedDatabaseRole(sql, environment);
+  return operation(sql);
 }
 
 async function withWorkspaceRole<T>(
@@ -601,13 +763,15 @@ async function withWorkspaceRole<T>(
 export function listWorkspaceClients(
   actor: WorkspaceActorContext,
   search: string | null,
+  responsibleAdvocate: string | null = null,
 ): Promise<WorkspaceClientRow[]> {
   return withWorkspaceRole(
     actor,
     (sql) =>
       sql<WorkspaceClientRow[]>`
       SELECT * FROM management_private.list_workspace_clients(
-        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint, ${search}::text
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${search}::text, ${responsibleAdvocate}::uuid
       )
     `,
   );
@@ -617,15 +781,28 @@ export function registerWorkspaceClient(
   actor: WorkspaceActorContext,
   input: WorkspaceClientInput,
 ): Promise<WorkspaceClientRow[]> {
+  const useEncryption = isPiiEncryptionConfigured();
+  const idEncrypted =
+    useEncryption && input.idNumber?.trim() ? encryptPii(input.idNumber.trim()) : null;
+  const idMasked =
+    useEncryption && input.idNumber?.trim() ? maskIdNumber(input.idNumber.trim()) : null;
+  const pinEncrypted =
+    useEncryption && input.kraPin?.trim() ? encryptPii(input.kraPin.trim()) : null;
+  const pinMasked =
+    useEncryption && input.kraPin?.trim() ? maskKraPin(input.kraPin.trim()) : null;
+
   return withWorkspaceRole(
     actor,
     (sql) =>
       sql<WorkspaceClientRow[]>`
       SELECT * FROM management_private.register_client(
         ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
-        ${input.fullName}::text, ${input.clientType}::text, ${input.idNumber}::text,
-        ${input.kraPin}::text, ${input.phone}::text, ${input.email}::text,
-        ${input.postalAddress}::text, ${input.physicalAddress}::text, ${input.notes}::text
+        ${input.fullName}::text, ${input.clientType}::text,
+        ${idEncrypted ? null : input.idNumber}::text,
+        ${pinEncrypted ? null : input.kraPin}::text,
+        ${input.phone}::text, ${input.email}::text,
+        ${input.postalAddress}::text, ${input.physicalAddress}::text, ${input.notes}::text,
+        ${idEncrypted}::text, ${idMasked}::text, ${pinEncrypted}::text, ${pinMasked}::text
       )
     `,
   );
@@ -1244,6 +1421,7 @@ export async function markWorkspaceNotificationRead(
 
 export async function listAttendanceFeeTasks(
   actor: WorkspaceActorContext,
+  responsibleAdvocate: string | null = null,
 ): Promise<AttendanceFeeTaskRow[]> {
   const rows = await withWorkspaceRole(
     actor,
@@ -1257,7 +1435,8 @@ export async function listAttendanceFeeTasks(
         >
       >`
       SELECT * FROM management_private.list_attendance_fee_tasks(
-        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${responsibleAdvocate}::uuid
       )
     `,
   );
@@ -1524,19 +1703,497 @@ export async function postFinancialTransactionV2(
 
 export async function readWorkspaceDashboard(
   actor: WorkspaceActorContext,
+  inspectLawyerId: string | null = null,
 ): Promise<WorkspaceDashboardData> {
   const rows = await withWorkspaceRole(
     actor,
     (sql) =>
       sql<Array<{ read_workspace_dashboard: WorkspaceDashboardData }>>`
       SELECT management_private.read_workspace_dashboard(
-        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${inspectLawyerId}::uuid
       ) AS read_workspace_dashboard
     `,
   );
   const dashboard = rows[0]?.read_workspace_dashboard;
   if (!dashboard) throw new Error("Dashboard overview is unavailable.");
   return dashboard;
+}
+
+export async function setFinancialPostingEnabled(
+  actor: WorkspaceActorContext,
+  enabled: boolean,
+  reason: string,
+): Promise<boolean> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ set_financial_posting_enabled: boolean }>>`
+      SELECT management_private.set_financial_posting_enabled(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${enabled}::boolean, ${reason}::text
+      ) AS set_financial_posting_enabled
+    `,
+  );
+  return Boolean(rows[0]?.set_financial_posting_enabled);
+}
+
+export async function evaluateMatterClosureChecklist(
+  actor: WorkspaceActorContext,
+  matterId: string,
+): Promise<MatterClosureChecklist> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ evaluate_matter_closure_checklist: MatterClosureChecklist }>>`
+      SELECT management_private.evaluate_matter_closure_checklist(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${matterId}::uuid
+      ) AS evaluate_matter_closure_checklist
+    `,
+  );
+  const result = rows[0]?.evaluate_matter_closure_checklist;
+  if (!result) throw new Error("Closure checklist unavailable.");
+  return result;
+}
+
+export async function updateMatterLegalStatus(
+  actor: WorkspaceActorContext,
+  input: {
+    matterId: string;
+    newStatus: "active" | "awaiting_court_action" | "concluded" | "archived";
+    notes: string | null;
+  },
+): Promise<{
+  matter_id: string;
+  legal_status: string;
+  financial_status: string;
+  notes: string | null;
+}> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<{
+          update_matter_legal_status: {
+            matter_id: string;
+            legal_status: string;
+            financial_status: string;
+            notes: string | null;
+          };
+        }>
+      >`
+      SELECT management_private.update_matter_legal_status(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.matterId}::uuid, ${input.newStatus}::text, ${input.notes}::text
+      ) AS update_matter_legal_status
+    `,
+  );
+  const result = rows[0]?.update_matter_legal_status;
+  if (!result) throw new Error("Legal status update failed.");
+  return result;
+}
+
+export async function requestMatterClosure(
+  actor: WorkspaceActorContext,
+  input: {
+    matterId: string;
+    notes: string | null;
+    overrideReason: string | null;
+  },
+): Promise<{
+  outcome: "closed" | "pending_approval";
+  request_id: string;
+  legal_status: string;
+  financial_status: string;
+  checklist: MatterClosureChecklist;
+}> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<{
+          request_matter_closure: {
+            outcome: "closed" | "pending_approval";
+            request_id: string;
+            legal_status: string;
+            financial_status: string;
+            checklist: MatterClosureChecklist;
+          };
+        }>
+      >`
+      SELECT management_private.request_matter_closure(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.matterId}::uuid, ${input.notes}::text, ${input.overrideReason}::text
+      ) AS request_matter_closure
+    `,
+  );
+  const result = rows[0]?.request_matter_closure;
+  if (!result) throw new Error("Closure request failed.");
+  return result;
+}
+
+export async function listMatterClosureRequests(
+  actor: WorkspaceActorContext,
+  matterId: string | null = null,
+): Promise<MatterClosureRequestRow[]> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<
+          Omit<MatterClosureRequestRow, "requested_at" | "decided_at"> & {
+            requested_at: Date | string;
+            decided_at: Date | string | null;
+          }
+        >
+      >`
+      SELECT * FROM management_private.list_matter_closure_requests(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${matterId}::uuid
+      )
+    `,
+  );
+  return rows.map((row) => ({
+    ...row,
+    requested_at: isoString(row.requested_at),
+    decided_at: nullableIsoString(row.decided_at),
+  }));
+}
+
+export async function decideMatterClosure(
+  actor: WorkspaceActorContext,
+  input: {
+    requestId: string;
+    decision: "approved" | "rejected";
+    decisionNotes: string;
+  },
+): Promise<{ request_id: string; matter_id: string; decision: string; decision_notes: string }> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<{
+          decide_matter_closure: {
+            request_id: string;
+            matter_id: string;
+            decision: string;
+            decision_notes: string;
+          };
+        }>
+      >`
+      SELECT management_private.decide_matter_closure(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.requestId}::uuid, ${input.decision}::text, ${input.decisionNotes}::text
+      ) AS decide_matter_closure
+    `,
+  );
+  const result = rows[0]?.decide_matter_closure;
+  if (!result) throw new Error("Closure decision failed.");
+  return result;
+}
+
+export async function rescheduleCourtDiaryEvent(
+  actor: WorkspaceActorContext,
+  input: {
+    attendanceId: string;
+    newScheduledAt: string;
+    court: string | null;
+    venue: string | null;
+    purpose: string;
+    expectedStage: string | null;
+    expectedAction: string;
+    reason: string;
+    requestId: string;
+  },
+): Promise<{ attendance_id: string; scheduled_at: string; version: number; replayed: boolean }> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<{
+          attendance_id: string;
+          scheduled_at: Date | string;
+          version: number;
+          replayed: boolean;
+        }>
+      >`
+      SELECT * FROM management_private.reschedule_court_diary_event(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.attendanceId}::uuid, ${input.newScheduledAt}::timestamptz,
+        ${input.court}::text, ${input.venue}::text, ${input.purpose}::text,
+        ${input.expectedStage}::text, ${input.expectedAction}::text,
+        ${input.reason}::text, ${input.requestId}::uuid
+      )
+    `,
+  );
+  const first = rows[0];
+  if (!first) throw new Error("Court event reschedule did not return confirmation.");
+  return { ...first, scheduled_at: isoString(first.scheduled_at) };
+}
+
+export async function cancelCourtDiaryEvent(
+  actor: WorkspaceActorContext,
+  input: {
+    attendanceId: string;
+    reason: string;
+    requestId: string;
+  },
+): Promise<{ attendance_id: string; status: string; replayed: boolean }> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ attendance_id: string; status: string; replayed: boolean }>>`
+      SELECT * FROM management_private.cancel_court_diary_event(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.attendanceId}::uuid, ${input.reason}::text, ${input.requestId}::uuid
+      )
+    `,
+  );
+  const first = rows[0];
+  if (!first) throw new Error("Court event cancellation did not return confirmation.");
+  return first;
+}
+
+export async function listEmailReminders(
+  actor: WorkspaceActorContext,
+  filters: {
+    matterId?: string | null;
+    status?: string | null;
+    lawyerId?: string | null;
+    limit?: number;
+  } = {},
+): Promise<EmailReminderRow[]> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<
+          Omit<
+            EmailReminderRow,
+            "court_scheduled_at" | "scheduled_send_at" | "next_retry_at" | "sent_at" | "cancelled_at"
+          > & {
+            court_scheduled_at: Date | string | null;
+            scheduled_send_at: Date | string;
+            next_retry_at: Date | string | null;
+            sent_at: Date | string | null;
+            cancelled_at: Date | string | null;
+          }
+        >
+      >`
+      SELECT * FROM management_private.list_email_reminders(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${filters.matterId ?? null}::uuid, ${filters.status ?? null}::text,
+        ${filters.lawyerId ?? null}::uuid, ${filters.limit ?? 100}::integer
+      )
+    `,
+  );
+  return rows.map((row) => ({
+    ...row,
+    court_scheduled_at: nullableIsoString(row.court_scheduled_at),
+    scheduled_send_at: isoString(row.scheduled_send_at),
+    next_retry_at: nullableIsoString(row.next_retry_at),
+    sent_at: nullableIsoString(row.sent_at),
+    cancelled_at: nullableIsoString(row.cancelled_at),
+  }));
+}
+
+export async function retryEmailReminder(
+  actor: WorkspaceActorContext,
+  reminderId: string,
+): Promise<boolean> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ retry_email_reminder: boolean }>>`
+      SELECT management_private.retry_email_reminder(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${reminderId}::uuid
+      ) AS retry_email_reminder
+    `,
+  );
+  return Boolean(rows[0]?.retry_email_reminder);
+}
+
+export async function markAllWorkspaceNotificationsRead(
+  actor: WorkspaceActorContext,
+): Promise<number> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ mark_all_workspace_notifications_read: number }>>`
+      SELECT management_private.mark_all_workspace_notifications_read(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint
+      ) AS mark_all_workspace_notifications_read
+    `,
+  );
+  return Number(rows[0]?.mark_all_workspace_notifications_read ?? 0);
+}
+
+export async function getActiveAdminCount(actor: WorkspaceActorContext): Promise<number> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ get_active_admin_count: number }>>`
+      SELECT management_private.get_active_admin_count(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint
+      ) AS get_active_admin_count
+    `,
+  );
+  return Number(rows[0]?.get_active_admin_count ?? 0);
+}
+
+export async function submitCorrectionRequest(
+  actor: WorkspaceActorContext,
+  input: {
+    matterId: string;
+    entityType: CorrectionEntityType;
+    entityId: string;
+    reason: string;
+    proposedChanges: JsonObject;
+    requestId: string;
+  },
+): Promise<{ id: string; status: string; replayed: boolean }> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ id: string; status: string; replayed: boolean }>>`
+      SELECT * FROM management_private.submit_correction_request(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.matterId}::uuid, ${input.entityType}::text, ${input.entityId}::uuid,
+        ${input.reason}::text, ${sql.json(input.proposedChanges)}::jsonb, ${input.requestId}::uuid
+      )
+    `,
+  );
+  if (!rows[0]) throw new Error("Correction request submission failed.");
+  return rows[0];
+}
+
+export async function listCorrectionRequests(
+  actor: WorkspaceActorContext,
+  filters: { matterId?: string | null; status?: string | null } = {},
+): Promise<CorrectionRequestRow[]> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<
+          Omit<CorrectionRequestRow, "requested_at" | "reviewed_at"> & {
+            requested_at: Date | string;
+            reviewed_at: Date | string | null;
+          }
+        >
+      >`
+      SELECT * FROM management_private.list_correction_requests(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${filters.matterId ?? null}::uuid, ${filters.status ?? null}::text
+      )
+    `,
+  );
+  return rows.map((row) => ({
+    ...row,
+    requested_at: isoString(row.requested_at),
+    reviewed_at: nullableIsoString(row.reviewed_at),
+  }));
+}
+
+export async function decideCorrectionRequest(
+  actor: WorkspaceActorContext,
+  input: {
+    correctionId: string;
+    decision: "approved" | "rejected";
+    reviewNotes: string;
+  },
+): Promise<{
+  correction_id: string;
+  decision: string;
+  applied_version_id: string | null;
+  review_notes: string;
+}> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<{
+          decide_correction_request: {
+            correction_id: string;
+            decision: string;
+            applied_version_id: string | null;
+            review_notes: string;
+          };
+        }>
+      >`
+      SELECT management_private.decide_correction_request(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.correctionId}::uuid, ${input.decision}::text, ${input.reviewNotes}::text
+      ) AS decide_correction_request
+    `,
+  );
+  const result = rows[0]?.decide_correction_request;
+  if (!result) throw new Error("Correction decision failed.");
+  return result;
+}
+
+export async function adminDirectAmendment(
+  actor: WorkspaceActorContext,
+  input: {
+    matterId: string;
+    entityType: CorrectionEntityType;
+    entityId: string;
+    reason: string;
+    proposedChanges: JsonObject;
+    requestId: string;
+  },
+): Promise<{ version_id: string; matter_id: string; entity_type: string; entity_id: string }> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<{
+          admin_direct_amendment: {
+            version_id: string;
+            matter_id: string;
+            entity_type: string;
+            entity_id: string;
+          };
+        }>
+      >`
+      SELECT management_private.admin_direct_amendment(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.matterId}::uuid, ${input.entityType}::text, ${input.entityId}::uuid,
+        ${input.reason}::text, ${sql.json(input.proposedChanges)}::jsonb, ${input.requestId}::uuid
+      ) AS admin_direct_amendment
+    `,
+  );
+  const result = rows[0]?.admin_direct_amendment;
+  if (!result) throw new Error("Direct amendment failed.");
+  return result;
+}
+
+export async function listRecordVersions(
+  actor: WorkspaceActorContext,
+  filters: { matterId: string; entityType?: string | null; entityId?: string | null },
+): Promise<RecordVersionRow[]> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<
+        Array<
+          Omit<RecordVersionRow, "approved_at"> & {
+            approved_at: Date | string;
+          }
+        >
+      >`
+      SELECT * FROM management_private.list_record_versions(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${filters.matterId}::uuid, ${filters.entityType ?? null}::text, ${filters.entityId ?? null}::uuid
+      )
+    `,
+  );
+  return rows.map((row) => ({
+    ...row,
+    approved_at: isoString(row.approved_at),
+  }));
 }
 
 export async function listWorkspaceAuditEvents(
@@ -1560,4 +2217,650 @@ export async function listWorkspaceAuditEvents(
     `,
   );
   return rows.map((row) => ({ ...row, occurred_at: isoString(row.occurred_at) }));
+}
+
+export interface ReportLetterheadData {
+  firm_name: string;
+  firm_email: string;
+  firm_address: string;
+  generated_at: string;
+  generated_by: string;
+}
+
+export interface IndividualFileDossierReport {
+  letterhead: ReportLetterheadData;
+  matter: {
+    id: string;
+    matter_number: string;
+    external_case_number: string | null;
+    title: string;
+    matter_type: string;
+    legal_status: string;
+    financial_status: string | null;
+    opened_on: string;
+    closed_on: string | null;
+    responsible_lawyer_name: string | null;
+    client_number: string;
+    client_name: string;
+    client_phone: string | null;
+    client_email: string | null;
+    opposing_party: string | null;
+    court_or_registry: string | null;
+    brief_description: string | null;
+    current_stage: string | null;
+  };
+  stages: Array<{
+    action: string;
+    previous_stage: string | null;
+    new_stage: string | null;
+    description: string | null;
+    actor_name: string | null;
+    occurred_at: string;
+  }>;
+  attendances: Array<{
+    scheduled_at: string;
+    court: string | null;
+    venue: string | null;
+    purpose: string;
+    status: string;
+    latest_outcome: string | null;
+    directions: string | null;
+    note: string | null;
+  }>;
+  documents: Array<{
+    name: string;
+    category: string | null;
+    created_at: string;
+  }>;
+  financial_summary: {
+    legal_fees_billed: number;
+    legal_fees_net_received: number;
+    legal_fees_outstanding: number;
+    client_funds_balance: number;
+    third_party_balance: number;
+    pending_cheque_amount: number;
+    expenses: number;
+    financial_status: string;
+    trust_reconciled: boolean;
+  } | null;
+  transactions: Array<{
+    transaction_date: string;
+    entry_kind: string;
+    purpose: string;
+    fund_class: string;
+    method: string;
+    reference: string | null;
+    amount: number;
+    verification: string | null;
+  }> | null;
+}
+
+export interface CaseProgressReport {
+  letterhead: ReportLetterheadData;
+  matter: {
+    matter_number: string;
+    external_case_number: string | null;
+    title: string;
+    matter_type: string;
+    legal_status: string;
+    client_name: string;
+    responsible_lawyer_name: string | null;
+    current_stage: string | null;
+  };
+  stages: Array<{
+    action: string;
+    previous_stage: string | null;
+    new_stage: string | null;
+    description: string | null;
+    actor_name: string | null;
+    occurred_at: string;
+  }>;
+}
+
+export interface CourtAttendanceReport {
+  letterhead: ReportLetterheadData;
+  matter: {
+    matter_number: string;
+    external_case_number: string | null;
+    title: string;
+    matter_type: string;
+    legal_status: string;
+    client_name: string;
+    responsible_lawyer_name: string | null;
+  };
+  attendances: Array<{
+    scheduled_at: string;
+    court: string | null;
+    venue: string | null;
+    purpose: string;
+    status: string;
+    outcome: string | null;
+    directions: string | null;
+    next_action: string | null;
+    next_scheduled_at: string | null;
+    note: string | null;
+    recorded_by: string | null;
+    occurred_at: string | null;
+  }>;
+}
+
+export interface PaymentStatementReport {
+  letterhead: ReportLetterheadData;
+  statement: FinancialStatement;
+}
+
+export interface ExpenseStatementReport {
+  letterhead: ReportLetterheadData;
+  matter_id: string | null;
+  total_expenses: number;
+  items: Array<{
+    matter_number: string;
+    matter_title: string;
+    client_name: string;
+    transaction_date: string;
+    entry_kind: string;
+    purpose: string;
+    fund_class: string;
+    method: string;
+    reference: string | null;
+    amount: number;
+    actor_name: string | null;
+  }>;
+}
+
+export interface ClientAccountSummaryReport {
+  letterhead: ReportLetterheadData;
+  client: {
+    id: string;
+    client_number: string;
+    full_name: string;
+    client_type: string;
+    phone: string | null;
+    email: string | null;
+  };
+  totals: {
+    legal_fees_billed: number;
+    legal_fees_received: number;
+    legal_fees_outstanding: number;
+    client_funds_balance: number;
+  };
+  matters: Array<{
+    matter_number: string;
+    title: string;
+    matter_type: string;
+    legal_status: string;
+    financial_status: string;
+    responsible_lawyer_name: string | null;
+    legal_fees_billed: number;
+    legal_fees_net_received: number;
+    legal_fees_outstanding: number;
+    client_funds_balance: number;
+    third_party_balance: number;
+  }>;
+}
+
+export interface CourtDiaryReport {
+  letterhead: ReportLetterheadData;
+  events: Array<{
+    matter_number: string;
+    external_case_number: string | null;
+    client_name: string;
+    lawyer_name: string | null;
+    assigned_secretaries: string | null;
+    court: string | null;
+    venue: string | null;
+    purpose: string;
+    scheduled_at: string;
+    expected_stage: string | null;
+    expected_action: string | null;
+    status: string;
+    outcome: string | null;
+  }>;
+}
+
+export interface LawyerPerformanceReport {
+  letterhead: ReportLetterheadData;
+  lawyer_name: string;
+  totals: {
+    legal_fees_billed: number;
+    legal_fees_received: number;
+    legal_fees_outstanding: number;
+  };
+  matters: Array<{
+    matter_number: string;
+    external_case_number: string | null;
+    client_name: string;
+    title: string;
+    matter_type: string;
+    current_stage: string | null;
+    legal_status: string;
+    financial_status: string;
+    legal_fees_billed: number;
+    legal_fees_received: number;
+    legal_fees_outstanding: number;
+  }>;
+}
+
+export interface FirmFinancialReport {
+  letterhead: ReportLetterheadData;
+  totals: {
+    legal_fees_billed: number;
+    legal_fees_received: number;
+    legal_fees_outstanding: number;
+    client_funds_balance: number;
+    third_party_balance: number;
+    expenses: number;
+    pending_cheque_amount: number;
+  };
+  by_lawyer: Array<{
+    lawyer_name: string;
+    files_count: number;
+    legal_fees_billed: number;
+    legal_fees_received: number;
+    legal_fees_outstanding: number;
+    client_funds_balance: number;
+  }>;
+  method_breakdown: Array<{
+    method: string;
+    received: number;
+    expenses: number;
+  }>;
+}
+
+export interface ClosedFilesReport {
+  letterhead: ReportLetterheadData;
+  files: Array<{
+    matter_number: string;
+    external_case_number: string | null;
+    client_name: string;
+    title: string;
+    matter_type: string;
+    responsible_lawyer_name: string | null;
+    legal_status: string;
+    financial_status: string;
+    legal_fees_outstanding: number;
+    opened_on: string;
+    closed_on: string | null;
+  }>;
+}
+
+export async function readIndividualFileDossierReport(
+  actor: WorkspaceActorContext,
+  matterId: string,
+): Promise<IndividualFileDossierReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: IndividualFileDossierReport }>>`
+      SELECT management_private.read_individual_file_dossier(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${matterId}::uuid
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Individual file dossier report is unavailable.");
+  return payload;
+}
+
+export async function readCaseProgressReport(
+  actor: WorkspaceActorContext,
+  matterId: string,
+): Promise<CaseProgressReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: CaseProgressReport }>>`
+      SELECT management_private.read_case_progress_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${matterId}::uuid
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Case progress report is unavailable.");
+  return payload;
+}
+
+export async function readCourtAttendanceReport(
+  actor: WorkspaceActorContext,
+  params: { matterId: string; fromDate?: string | null; toDate?: string | null },
+): Promise<CourtAttendanceReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: CourtAttendanceReport }>>`
+      SELECT management_private.read_court_attendance_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params.matterId}::uuid,
+        ${params.fromDate ?? null}::date,
+        ${params.toDate ?? null}::date
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Court attendance report is unavailable.");
+  return payload;
+}
+
+export async function readPaymentStatementReport(
+  actor: WorkspaceActorContext,
+  matterId: string,
+): Promise<PaymentStatementReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: PaymentStatementReport }>>`
+      SELECT management_private.read_payment_statement_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${matterId}::uuid
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Payment statement report is unavailable.");
+  return payload;
+}
+
+export async function readExpenseStatementReport(
+  actor: WorkspaceActorContext,
+  params?: { matterId?: string | null; fromDate?: string | null; toDate?: string | null },
+): Promise<ExpenseStatementReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: ExpenseStatementReport }>>`
+      SELECT management_private.read_expense_statement_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params?.matterId ?? null}::uuid,
+        ${params?.fromDate ?? null}::date,
+        ${params?.toDate ?? null}::date
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Expense statement report is unavailable.");
+  return payload;
+}
+
+export async function readClientAccountSummaryReport(
+  actor: WorkspaceActorContext,
+  clientId: string,
+): Promise<ClientAccountSummaryReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: ClientAccountSummaryReport }>>`
+      SELECT management_private.read_client_account_summary_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${clientId}::uuid
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Client account summary report is unavailable.");
+  return payload;
+}
+
+export async function readCourtDiaryReport(
+  actor: WorkspaceActorContext,
+  params?: { fromDate?: string | null; toDate?: string | null; lawyerId?: string | null },
+): Promise<CourtDiaryReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: CourtDiaryReport }>>`
+      SELECT management_private.read_court_diary_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params?.fromDate ?? null}::date,
+        ${params?.toDate ?? null}::date,
+        ${params?.lawyerId ?? null}::uuid
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Court diary report is unavailable.");
+  return payload;
+}
+
+export async function readLawyerReport(
+  actor: WorkspaceActorContext,
+  params?: { lawyerId?: string | null; fromDate?: string | null; toDate?: string | null },
+): Promise<LawyerPerformanceReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: LawyerPerformanceReport }>>`
+      SELECT management_private.read_lawyer_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params?.lawyerId ?? null}::uuid,
+        ${params?.fromDate ?? null}::date,
+        ${params?.toDate ?? null}::date
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Lawyer report is unavailable.");
+  return payload;
+}
+
+export async function readFirmFinancialReport(
+  actor: WorkspaceActorContext,
+  params?: { fromDate?: string | null; toDate?: string | null },
+): Promise<FirmFinancialReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: FirmFinancialReport }>>`
+      SELECT management_private.read_firm_financial_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params?.fromDate ?? null}::date,
+        ${params?.toDate ?? null}::date
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Firm financial report is unavailable.");
+  return payload;
+}
+
+export async function readClosedFilesReport(
+  actor: WorkspaceActorContext,
+  params?: { fromDate?: string | null; toDate?: string | null; lawyerId?: string | null },
+): Promise<ClosedFilesReport> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: ClosedFilesReport }>>`
+      SELECT management_private.read_closed_files_report(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params?.fromDate ?? null}::date,
+        ${params?.toDate ?? null}::date,
+        ${params?.lawyerId ?? null}::uuid
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Closed files report is unavailable.");
+  return payload;
+}
+
+export interface AuditEventV2Row {
+  id: string;
+  source: "workspace" | "file_access" | "corrections" | "auth" | "table";
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  matter_id: string | null;
+  actor_id: string | null;
+  actor_name: string | null;
+  occurred_at: string;
+  metadata: JsonObject;
+}
+
+export interface AuditEventsV2Response {
+  total: number;
+  rows: AuditEventV2Row[];
+}
+
+export async function recordFileAccess(
+  actor: WorkspaceActorContext,
+  input: {
+    matterId: string;
+    accessType: "matter_viewed" | "statement_viewed" | "document_downloaded";
+    metadata?: JsonObject;
+  },
+): Promise<boolean> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ logged: boolean }>>`
+      SELECT management_private.record_file_access(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.matterId}::uuid,
+        ${input.accessType}::text,
+        ${JSON.stringify(input.metadata ?? {})}::jsonb
+      ) AS logged
+    `,
+  );
+  return Boolean(rows[0]?.logged);
+}
+
+export async function recordAuthAuditEvent(input: {
+  eventType:
+    | "login_failed"
+    | "otp_failed"
+    | "session_idle_expired"
+    | "account_suspended"
+    | "account_reactivated";
+  userId?: string | null;
+  actorId?: string | null;
+  targetEmailHash?: string | null;
+  ipHash?: string | null;
+  userAgent?: string | null;
+  details?: JsonObject;
+}): Promise<number | null> {
+  const rows = await withSystemExecutor(
+    (sql) =>
+      sql<Array<{ event_id: string | number }>>`
+      SELECT management_private.record_auth_event(
+        ${input.eventType}::text,
+        ${input.userId ?? null}::uuid,
+        ${input.actorId ?? null}::uuid,
+        ${input.targetEmailHash ?? null}::text,
+        ${input.ipHash ?? null}::text,
+        ${input.userAgent ?? null}::text,
+        ${JSON.stringify(input.details ?? {})}::jsonb
+      ) AS event_id
+    `,
+  );
+  const id = rows[0]?.event_id;
+  return id == null ? null : Number(id);
+}
+
+export async function listWorkspaceAuditEventsV2(
+  actor: WorkspaceActorContext,
+  params?: {
+    channel?: string | null;
+    action?: string | null;
+    actorFilter?: string | null;
+    matterId?: string | null;
+    fromTs?: string | null;
+    toTs?: string | null;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<AuditEventsV2Response> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: AuditEventsV2Response }>>`
+      SELECT management_private.list_workspace_audit_events_v2(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${params?.channel ?? null}::text,
+        ${params?.action ?? null}::text,
+        ${params?.actorFilter ?? null}::uuid,
+        ${params?.matterId ?? null}::uuid,
+        ${params?.fromTs ?? null}::timestamptz,
+        ${params?.toTs ?? null}::timestamptz,
+        ${params?.limit ?? 50}::integer,
+        ${params?.offset ?? 0}::integer
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) return { total: 0, rows: [] };
+  return {
+    total: Number(payload.total ?? 0),
+    rows: (payload.rows ?? []).map((row) => ({
+      ...row,
+      occurred_at: isoString(row.occurred_at),
+    })),
+  };
+}
+
+export interface ReminderScheduleSettings {
+  lead_days: number[];
+  send_time_eat: string;
+  fallback_urgent_enabled: boolean;
+  updated_by: string | null;
+  updated_by_name: string | null;
+  updated_at: string;
+  upcoming_scheduled_events_count: number;
+  resynced_events_count?: number;
+}
+
+export async function readReminderScheduleSettings(
+  actor: WorkspaceActorContext,
+): Promise<ReminderScheduleSettings> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: ReminderScheduleSettings }>>`
+      SELECT management_private.read_reminder_schedule_settings(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Reminder schedule settings are unavailable.");
+  return {
+    ...payload,
+    lead_days: Array.isArray(payload.lead_days) ? payload.lead_days.map(Number) : [15, 7, 3],
+    updated_at: isoString(payload.updated_at),
+    upcoming_scheduled_events_count: Number(payload.upcoming_scheduled_events_count ?? 0),
+  };
+}
+
+export async function updateReminderScheduleSettings(
+  actor: WorkspaceActorContext,
+  input: {
+    leadDays: number[];
+    sendTimeEat: string;
+    fallbackUrgentEnabled: boolean;
+    resyncUpcoming: boolean;
+  },
+): Promise<ReminderScheduleSettings> {
+  const rows = await withWorkspaceRole(
+    actor,
+    (sql) =>
+      sql<Array<{ payload: ReminderScheduleSettings }>>`
+      SELECT management_private.update_reminder_schedule_settings(
+        ${actor.actorId}::uuid, ${actor.assuranceLevel}::text, ${actor.issuedAt}::bigint,
+        ${input.leadDays}::integer[],
+        ${input.sendTimeEat}::text,
+        ${input.fallbackUrgentEnabled}::boolean,
+        ${input.resyncUpcoming}::boolean
+      ) AS payload
+    `,
+  );
+  const payload = rows[0]?.payload;
+  if (!payload) throw new Error("Reminder schedule update did not return settings.");
+  return {
+    ...payload,
+    lead_days: Array.isArray(payload.lead_days) ? payload.lead_days.map(Number) : [15, 7, 3],
+    updated_at: isoString(payload.updated_at),
+    upcoming_scheduled_events_count: Number(payload.upcoming_scheduled_events_count ?? 0),
+    resynced_events_count: Number(payload.resynced_events_count ?? 0),
+  };
 }
