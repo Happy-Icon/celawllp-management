@@ -1068,11 +1068,11 @@ export function MatterFinancePanel({
                     htmlFor="fin-fund-class"
                     className="block text-xs font-medium text-muted-foreground"
                   >
-                    Fund classification
+                    Fund source
                   </label>
                   <select
                     id="fin-fund-class"
-                    aria-label="Fund classification"
+                    aria-label="Fund source"
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                     value={fundClass}
                     onChange={(e) => setFundClass(e.target.value as FundClass)}

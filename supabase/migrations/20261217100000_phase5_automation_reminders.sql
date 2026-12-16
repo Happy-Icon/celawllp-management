@@ -1051,7 +1051,7 @@ RETURNS TABLE (
   payload_snapshot jsonb
 )
 LANGUAGE sql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, public, management_private
 AS $$
   SELECT * FROM management_private.claim_due_email_reminders(_batch_size);
@@ -1065,7 +1065,7 @@ CREATE OR REPLACE FUNCTION public.record_email_reminder_result(
 )
 RETURNS text
 LANGUAGE sql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, public, management_private
 AS $$
   SELECT management_private.record_email_reminder_result(
@@ -1210,8 +1210,6 @@ ALTER FUNCTION management_private.cancel_court_diary_event(uuid, text, bigint, u
 ALTER FUNCTION management_private.decide_secretary_file_invite(uuid, text, bigint, uuid, boolean, uuid) OWNER TO management_identity_owner;
 ALTER FUNCTION management_private.claim_due_email_reminders(integer) OWNER TO management_identity_owner;
 ALTER FUNCTION management_private.record_email_reminder_result(uuid, boolean, text, text) OWNER TO management_identity_owner;
-ALTER FUNCTION public.claim_due_email_reminders(integer) OWNER TO management_identity_owner;
-ALTER FUNCTION public.record_email_reminder_result(uuid, boolean, text, text) OWNER TO management_identity_owner;
 ALTER FUNCTION management_private.list_email_reminders(uuid, text, bigint, uuid, text, uuid, integer) OWNER TO management_identity_owner;
 ALTER FUNCTION management_private.retry_email_reminder(uuid, text, bigint, uuid) OWNER TO management_identity_owner;
 ALTER FUNCTION management_private.mark_all_workspace_notifications_read(uuid, text, bigint) OWNER TO management_identity_owner;
@@ -1226,6 +1224,7 @@ REVOKE ALL ON FUNCTION management_private.retry_email_reminder(uuid, text, bigin
 REVOKE ALL ON FUNCTION management_private.mark_all_workspace_notifications_read(uuid, text, bigint) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION management_private.sync_court_event_reminders(uuid, text) TO management_identity_owner;
+GRANT USAGE ON SCHEMA management_private TO service_role;
 GRANT EXECUTE ON FUNCTION management_private.claim_due_email_reminders(integer) TO service_role, management_identity_owner;
 GRANT EXECUTE ON FUNCTION management_private.record_email_reminder_result(uuid, boolean, text, text) TO service_role, management_identity_owner;
 GRANT EXECUTE ON FUNCTION public.claim_due_email_reminders(integer) TO service_role;
@@ -1282,6 +1281,8 @@ BEGIN
       );
     END IF;
   END IF;
+EXCEPTION
+  WHEN insufficient_privilege THEN NULL;
 END $$;
 
 DO $$
