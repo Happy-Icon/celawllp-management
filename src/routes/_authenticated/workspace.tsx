@@ -1,13 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { ArrowLeft, Eye, Plus, User } from "lucide-react";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { LoadingState } from "@/components/app/states";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { DataTable, type Column } from "@/components/app/data-table";
+import { FormDrawer } from "@/components/app/form-drawer";
+import { selectClass } from "@/components/app/form-dialog";
+import { ErrorState, LoadingState, PageHeader } from "@/components/app/states";
+import { StatusBadge } from "@/components/app/status-badge";
 import { CourtDiaryPanel } from "@/components/app/workspace/court-diary-panel";
 import { CorrectionsQueuePanel } from "@/components/app/workspace/corrections-queue-panel";
 import { DashboardOverview } from "@/components/app/workspace/dashboard-overview";
@@ -24,6 +39,7 @@ import {
   type WorkspaceCategoryFilter,
   type WorkspaceTab,
 } from "@/lib/workspace-navigation";
+import type { MatterRegisterRow, WorkspaceClientRow } from "@/server/management-db.server";
 import {
   decideMatterClosure,
   listActiveLawyers,
@@ -40,6 +56,7 @@ import {
   decideSecretaryFileInvite,
   listPendingSecretaryAccess,
 } from "@/server/modules/court-diary.functions";
+import { listCorrectionRequests } from "@/server/modules/corrections.functions";
 
 export const Route = createFileRoute("/_authenticated/workspace")({
   validateSearch: parseWorkspaceSearch,
@@ -81,7 +98,7 @@ function WorkspacePage() {
       : "secretary";
   const tabAllowed = canRoleAccessWorkspaceTab(actorRole, activeTab);
 
-  const [selectedMatterId, setSelectedMatterId] = useState<string | null>(null);
+  const [selectedMatterId, setSelectedMatterId] = useState<string | null>(routeMatterId ?? null);
   const [detailIntent, setDetailIntent] = useState<"overview" | "finance">("overview");
   const [matterReturn, setMatterReturn] = useState<{
     tab: WorkspaceTab;
@@ -90,8 +107,11 @@ function WorkspacePage() {
   const [financeMatterId, setFinanceMatterId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [lawyerFilter, setLawyerFilter] = useState("");
+  const [legalStatusFilter, setLegalStatusFilter] = useState("all");
+  const [financeStatusFilter, setFinanceStatusFilter] = useState("all");
   const [clientOpen, setClientOpen] = useState(false);
   const [matterOpen, setMatterOpen] = useState(false);
+  const [selectedClientDetail, setSelectedClientDetail] = useState<WorkspaceClientRow | null>(null);
 
   const [clientName, setClientName] = useState("");
   const [clientType, setClientType] = useState<"individual" | "company">("individual");
@@ -112,6 +132,13 @@ function WorkspacePage() {
   const [briefDescription, setBriefDescription] = useState("");
   const [externalCaseNumber, setExternalCaseNumber] = useState("");
   const [responsibleAdvocate, setResponsibleAdvocate] = useState(me?.user.id ?? "");
+  const preserveSearchOnNextTabRef = useRef(false);
+
+  useEffect(() => {
+    if (me?.user.id && !responsibleAdvocate) {
+      setResponsibleAdvocate(me.user.id);
+    }
+  }, [me?.user.id, responsibleAdvocate]);
 
   const categoriesQuery = useQuery({
     queryKey: ["workspace-matter-categories"],
@@ -149,6 +176,12 @@ function WorkspacePage() {
   const closureRequestsQuery = useQuery({
     queryKey: ["workspace-closure-requests"],
     queryFn: () => listMatterClosureRequests(),
+    enabled: canRegister,
+  });
+
+  const pendingCorrectionsQuery = useQuery({
+    queryKey: ["workspace-correction-requests", "pending"],
+    queryFn: () => listCorrectionRequests({ data: { status: "pending" } }),
     enabled: canRegister,
   });
 
@@ -215,6 +248,14 @@ function WorkspacePage() {
     setDetailIntent(intent);
     setMatterReturn({ tab: activeTab, category: activeCategory });
     setSelectedMatterId(id);
+    void navigate({
+      to: "/workspace",
+      search: {
+        tab: activeTab,
+        ...(activeTab === "files" && activeCategory !== "all" ? { category: activeCategory } : {}),
+        matterId: id,
+      },
+    });
   }
 
   const closeMatter = useCallback(() => {
@@ -233,16 +274,23 @@ function WorkspacePage() {
     }
   }, [routeMatterId, navigate, activeTab, activeCategory]);
 
-  // Open a matter deep-linked via NotificationBell (?matterId=...)
+  // Sync route ?matterId=... with local file inspection state (supports deep-links & Back button)
   useEffect(() => {
-    if (!routeMatterId) return;
-    setDetailIntent("overview");
-    setMatterReturn({ tab: activeTab, category: activeCategory });
-    setSelectedMatterId(routeMatterId);
+    if (routeMatterId) {
+      setMatterReturn({ tab: activeTab, category: activeCategory });
+      setSelectedMatterId(routeMatterId);
+    } else {
+      setSelectedMatterId(null);
+      setMatterReturn(null);
+    }
   }, [routeMatterId, activeTab, activeCategory]);
 
   // Clear cross-tab search filter when switching tabs so filters never leak silently
   useEffect(() => {
+    if (preserveSearchOnNextTabRef.current) {
+      preserveSearchOnNextTabRef.current = false;
+      return;
+    }
     setSearch("");
   }, [activeTab]);
 
@@ -255,10 +303,13 @@ function WorkspacePage() {
   }, [activeTab, activeCategory, selectedMatterId, matterReturn, closeMatter]);
 
   function startNewFile(filter: WorkspaceCategoryFilter) {
-    closeMatter();
+    setSelectedMatterId(null);
+    setMatterReturn(null);
     setCategoryCode(defaultCategoryCodeForFilter(filter));
     setMatterOpen(true);
-    selectTab("files", filter);
+    if (activeTab !== "files") {
+      selectTab("files", filter);
+    }
   }
 
   const clientMutation = useMutation({
@@ -276,7 +327,8 @@ function WorkspacePage() {
       setClientNotes("");
       toast.success("Client registered.");
     },
-    onError: () => toast.error("Client registration is unavailable."),
+    onError: (err) =>
+      toast.error(err instanceof Error && err.message ? err.message : "Client registration is unavailable."),
   });
 
   const matterMutation = useMutation({
@@ -295,7 +347,8 @@ function WorkspacePage() {
       setExternalCaseNumber("");
       toast.success("File opened.");
     },
-    onError: () => toast.error("File registration is unavailable."),
+    onError: (err) =>
+      toast.error(err instanceof Error && err.message ? err.message : "File registration is unavailable."),
   });
 
   const enabledCategories = useMemo(
@@ -308,21 +361,47 @@ function WorkspacePage() {
   );
   const canOpenMatter = canRegister && (isAdmin ? !!responsibleAdvocate : !!me?.user.id);
   const activeLawyers = useMemo(() => lawyers.data ?? [], [lawyers.data]);
+  const inspectedLawyerName = useMemo(
+    () => activeLawyers.find((l) => l.user_id === lawyerFilter)?.full_name ?? null,
+    [activeLawyers, lawyerFilter],
+  );
   const allMatters = useMemo(() => matters.data ?? [], [matters.data]);
   const filteredMatters = useMemo(
     () =>
-      allMatters.filter((matter) =>
-        matchesCategoryFilter(matter.category_code, matter.matter_type, activeCategory),
-      ),
-    [allMatters, activeCategory],
+      allMatters.filter((matter) => {
+        if (!matchesCategoryFilter(matter.category_code, matter.matter_type, activeCategory)) {
+          return false;
+        }
+        const effectiveLegalStatus = matter.legal_status ?? matter.status;
+        if (legalStatusFilter !== "all" && effectiveLegalStatus !== legalStatusFilter) {
+          return false;
+        }
+        if (
+          !isSecretary &&
+          financeStatusFilter !== "all" &&
+          (matter.financial_status ?? "").toLowerCase() !== financeStatusFilter
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [allMatters, activeCategory, legalStatusFilter, financeStatusFilter, isSecretary],
   );
   const selectedMatter = useMemo(
     () => allMatters.find((m) => m.id === selectedMatterId) ?? null,
     [allMatters, selectedMatterId],
   );
   const activeFinanceMatter = useMemo(
-    () => allMatters.find((m) => m.id === financeMatterId) ?? allMatters[0] ?? null,
+    () => allMatters.find((m) => m.id === financeMatterId) ?? null,
     [allMatters, financeMatterId],
+  );
+  const pendingClosures = useMemo(
+    () => (closureRequestsQuery.data ?? []).filter((r) => r.status === "pending"),
+    [closureRequestsQuery.data],
+  );
+  const pendingCorrectionsCount = useMemo(
+    () => (pendingCorrectionsQuery.data ?? []).filter((r) => r.status === "pending").length,
+    [pendingCorrectionsQuery.data],
   );
   const financeDocumentsQuery = useQuery({
     queryKey: ["workspace-matter-documents", activeFinanceMatter?.id],
@@ -334,8 +413,7 @@ function WorkspacePage() {
     [pendingAccessQuery.data],
   );
 
-  function submitClient(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submitClient() {
     clientMutation.mutate({
       data: {
         fullName: clientName,
@@ -351,8 +429,7 @@ function WorkspacePage() {
     });
   }
 
-  function submitMatter(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submitMatter() {
     matterMutation.mutate({
       data: {
         clientId: selectedClient,
@@ -367,17 +444,147 @@ function WorkspacePage() {
     });
   }
 
-  const portalTitle = isAdmin
-    ? "Administrator Portal"
-    : isLawyer
-      ? "Personal Lawyer Portal"
-      : "Secretary Operational Portal";
+  const clientColumns: Column<WorkspaceClientRow>[] = [
+    {
+      key: "client_number",
+      header: "Client No.",
+      cell: (client) => <span className="font-medium tabular-nums">{client.client_number}</span>,
+    },
+    {
+      key: "full_name",
+      header: "Full Name / Company",
+      cell: (client) => <span className="font-medium text-foreground">{client.full_name}</span>,
+    },
+    {
+      key: "client_type",
+      header: "Type",
+      cell: (client) => (
+        <Badge variant="outline" className="capitalize">
+          {client.client_type}
+        </Badge>
+      ),
+    },
+    {
+      key: "phone",
+      header: "Phone",
+      hideOnMobile: true,
+      cell: (client) => <span className="tabular-nums">{client.phone ?? "—"}</span>,
+    },
+    {
+      key: "email",
+      header: "Email",
+      hideOnMobile: true,
+      cell: (client) => (
+        <span className="text-muted-foreground">{client.email ?? "—"}</span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      className: "text-right",
+      cell: (client) => (
+        <div
+          className="flex justify-end gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setSelectedClientDetail(client)}
+          >
+            Details
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              preserveSearchOnNextTabRef.current = true;
+              setSearch(client.full_name);
+              selectTab("files", "all");
+            }}
+          >
+            View Files
+          </Button>
+        </div>
+      ),
+    },
+  ];
 
-  const portalDescription = isAdmin
-    ? "Firm-wide operational visibility across files, lawyer workspaces, court diary, and ledgers."
-    : isLawyer
-      ? "Isolated workspace for your assigned legal files, court diary, documents, and per-file ledgers."
-      : "Restricted operational portal for files explicitly assigned to you and court diary scheduling.";
+  const matterColumns: Column<MatterRegisterRow>[] = [
+    {
+      key: "matter_number",
+      header: "File No.",
+      cell: (matter) => (
+        <div>
+          <p className="font-medium tabular-nums text-foreground">{matter.matter_number}</p>
+          {matter.external_case_number && (
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {matter.external_case_number}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "title",
+      header: "Matter & Client",
+      cell: (matter) => (
+        <div>
+          <p className="font-medium text-foreground">{matter.title}</p>
+          <p className="text-xs text-muted-foreground">
+            {matter.client_name} · {matter.category_label ?? matter.matter_type}
+            {matter.opposing_party ? ` · vs. ${matter.opposing_party}` : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "lawyer",
+      header: "Responsible Lawyer",
+      hideOnMobile: true,
+      cell: (matter) => (
+        <span className="text-sm">
+          {matter.responsible_advocate === me?.user.id
+            ? "You"
+            : (matter.responsible_lawyer_name ?? "Assigned lawyer")}
+        </span>
+      ),
+    },
+    {
+      key: "stage_status",
+      header: "Stage & Status",
+      cell: (matter) => (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">{matter.current_stage ?? "Initial"}</p>
+          <div className="flex flex-wrap gap-1">
+            <StatusBadge status={matter.legal_status ?? matter.status} />
+            {!isSecretary && matter.financial_status && (
+              <StatusBadge status={matter.financial_status} />
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "actions",
+      header: "File",
+      className: "text-right",
+      cell: (matter) => (
+        <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => openMatter(matter.id)}
+          >
+            Inspect
+          </Button>
+        </div>
+      ),
+    },
+  ];
 
   const isLitigationFilter =
     activeCategory === "litigation" ||
@@ -386,66 +593,33 @@ function WorkspacePage() {
 
   return (
     <div className="space-y-6">
-      <header className="no-print flex flex-wrap items-end justify-between gap-4 border-b pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold">{portalTitle}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{portalDescription}</p>
+      {isAdmin && lawyerFilter && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ring/40 bg-accent/40 px-4 py-2.5 text-sm">
+          <span className="flex items-center gap-2 text-foreground">
+            <Eye className="h-4 w-4 text-primary" />
+            Inspecting individual workspace for{" "}
+            <strong>{inspectedLawyerName ?? "Selected Lawyer"}</strong>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setLawyerFilter("");
+              closeMatter();
+            }}
+          >
+            Return to All Firm Files
+          </Button>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <select
-              aria-label="Inspect lawyer workspace"
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-              value={lawyerFilter}
-              onChange={(event) => {
-                setLawyerFilter(event.target.value);
-                closeMatter();
-              }}
-            >
-              <option value="">All firm files (Firm View)</option>
-              {activeLawyers.map((lawyer) => (
-                <option key={lawyer.user_id} value={lawyer.user_id}>
-                  Inspect: {lawyer.full_name}
-                </option>
-              ))}
-            </select>
-          )}
-          {canRegister && (
-            <Button type="button" size="sm" onClick={() => startNewFile(activeCategory)}>
-              <Plus className="h-4 w-4" /> Open Legal File
-            </Button>
-          )}
-        </div>
-      </header>
-
-      {!selectedMatter &&
-        isAdmin &&
-        activeTab !== "approvals" &&
-        activeTab !== "dashboard" &&
-        pendingAccessItems.length > 0 && (
-          <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
-            <div>
-              <p className="font-semibold">
-                {pendingAccessItems.length} Secretary Access Action
-                {pendingAccessItems.length === 1 ? "" : "s"} Awaiting Approval
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Review pending file invitations or access revocation requests from firm lawyers.
-              </p>
-            </div>
-            <Button type="button" size="sm" onClick={() => selectTab("approvals")}>
-              Review Approvals
-            </Button>
-          </section>
-        )}
+      )}
 
       {!selectedMatter &&
         isSecretary &&
         activeTab !== "approvals" &&
         activeTab !== "dashboard" &&
         pendingAccessItems.length > 0 && (
-          <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm">
+          <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm shadow-card">
             <div>
               <p className="font-semibold">
                 You have {pendingAccessItems.length} pending file invitation
@@ -468,8 +642,20 @@ function WorkspacePage() {
         )}
 
       {!selectedMatter && (clients.isError || matters.isError || lawyers.isError) && (
-        <div role="alert" className="no-print rounded-md border border-destructive/50 p-4 text-sm">
-          Workspace data could not be verified. No legacy data path was used.
+        <div className="no-print">
+          <ErrorState
+            error={
+              clients.error ??
+              matters.error ??
+              lawyers.error ??
+              new Error("Workspace data could not be verified. No legacy data path was used.")
+            }
+            onRetry={() => {
+              void clients.refetch();
+              void matters.refetch();
+              if (isAdmin) void lawyers.refetch();
+            }}
+          />
         </div>
       )}
 
@@ -504,246 +690,305 @@ function WorkspacePage() {
           </Button>
         </div>
       ) : activeTab === "approvals" ? (
-        <section className="no-print space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold">
-              {isAdmin
-                ? "Pending Secretary Access Approvals & Revocations"
+        <section className="no-print space-y-5">
+          <PageHeader
+            title={
+              isAdmin
+                ? "Approvals & Verification Queues"
                 : isLawyer
-                  ? "Secretary File Invitations & Revocations"
-                  : "Pending File Invitations"}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              {isAdmin
-                ? "Approve or reject pending secretary invitations and access revocation requests across the firm."
+                  ? "Invitations, Closures & Corrections"
+                  : "Pending File Invitations"
+            }
+            description={
+              isAdmin
+                ? "Review pending secretary file access, file closure requests, and traceable record corrections."
                 : isLawyer
-                  ? "Status of secretary invitations and revocation requests for your responsible files."
-                  : "Invitations sent by firm lawyers remain pending until approved by a firm administrator."}
-            </p>
-          </div>
+                  ? "Track secretary invitations, closure requests, and amendment requests across your files."
+                  : "Invitations sent by firm lawyers remain pending until approved by a firm administrator."
+            }
+          />
 
-          {pendingAccessQuery.isLoading ? (
-            <LoadingState label="Loading pending invitations…" compact />
-          ) : pendingAccessItems.length === 0 ? (
-            <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground">
-              No pending secretary invitations or revocation requests.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {pendingAccessItems.map((item) => (
-                <article key={item.access_id} className="rounded-lg border bg-card p-4 text-sm">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">
-                          {item.matter_number ?? "Pending File"}
-                        </span>
-                        <Badge variant="outline" className="uppercase">
-                          {item.pending_revocation_request_id ? "Revocation Pending" : item.status}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Matter: {item.matter_title ?? "Pending administrator approval"} · Client:{" "}
-                        {item.client_name ?? "Pending administrator approval"}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Secretary: {item.secretary_name ?? "Assigned secretary"} · Invited by{" "}
-                        {item.invited_by_name ?? item.lawyer_name ?? "Firm lawyer"} ·{" "}
-                        {formatDateTime(item.invited_at)}
-                      </p>
-                      {item.pending_revocation_reason && (
-                        <p className="text-xs text-destructive">
-                          Revocation reason: {item.pending_revocation_reason}
-                        </p>
-                      )}
-                    </div>
+          <Tabs defaultValue="access" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="access">
+                Secretary Access
+                {pendingAccessItems.length > 0 && (
+                  <span className="ml-1.5 rounded-full bg-warning/25 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-warning-foreground tabular-nums">
+                    {pendingAccessItems.length}
+                  </span>
+                )}
+              </TabsTrigger>
+              {canRegister && (
+                <TabsTrigger value="closures">
+                  File Closures
+                  {pendingClosures.length > 0 && (
+                    <span className="ml-1.5 rounded-full bg-info/15 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-info tabular-nums">
+                      {pendingClosures.length}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+              {canRegister && (
+                <TabsTrigger value="corrections">
+                  Corrections
+                  {pendingCorrectionsCount > 0 && (
+                    <span className="ml-1.5 rounded-full bg-warning/25 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-warning-foreground tabular-nums">
+                      {pendingCorrectionsCount}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+            </TabsList>
 
-                    <div className="flex flex-wrap gap-2">
-                      {isAdmin && item.status === "pending" && (
-                        <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={decideInviteMutation.isPending}
-                            onClick={() =>
-                              decideInviteMutation.mutate({
-                                data: {
-                                  accessId: item.access_id,
-                                  approve: true,
-                                  requestId: crypto.randomUUID(),
-                                },
-                              })
-                            }
-                          >
-                            Approve Access
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={decideInviteMutation.isPending}
-                            onClick={() =>
-                              decideInviteMutation.mutate({
-                                data: {
-                                  accessId: item.access_id,
-                                  approve: false,
-                                  requestId: crypto.randomUUID(),
-                                },
-                              })
-                            }
-                          >
-                            Reject
-                          </Button>
-                        </>
-                      )}
-
-                      {isAdmin && item.pending_revocation_request_id && (
-                        <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            disabled={decideRevokeMutation.isPending}
-                            onClick={() =>
-                              decideRevokeMutation.mutate({
-                                data: {
-                                  accessRequestId: item.pending_revocation_request_id!,
-                                  approve: true,
-                                  requestId: crypto.randomUUID(),
-                                },
-                              })
-                            }
-                          >
-                            Approve Revocation
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={decideRevokeMutation.isPending}
-                            onClick={() =>
-                              decideRevokeMutation.mutate({
-                                data: {
-                                  accessRequestId: item.pending_revocation_request_id!,
-                                  approve: false,
-                                  requestId: crypto.randomUUID(),
-                                },
-                              })
-                            }
-                          >
-                            Deny
-                          </Button>
-                        </>
-                      )}
-
-                      {isSecretary && <Badge variant="secondary">Awaiting Admin Approval</Badge>}
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-
-          {canRegister && (
-            <div className="space-y-3 pt-4">
-              <div>
-                <h3 className="text-base font-semibold">Pending File Closure Requests</h3>
-                <p className="text-xs text-muted-foreground">
-                  Files with remaining financial or document checklist items require Administrator
-                  approval before marking Closed.
-                </p>
-              </div>
-              {(closureRequestsQuery.data ?? []).filter((r) => r.status === "pending").length ===
-              0 ? (
-                <div className="rounded-lg border bg-card p-4 text-xs text-muted-foreground">
-                  No pending file closure requests.
+            <TabsContent value="access" className="space-y-3">
+              {pendingAccessQuery.isLoading ? (
+                <LoadingState label="Loading pending invitations…" compact />
+              ) : pendingAccessItems.length === 0 ? (
+                <div className="rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
+                  No pending secretary invitations or revocation requests.
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {(closureRequestsQuery.data ?? [])
-                    .filter((r) => r.status === "pending")
-                    .map((req) => (
-                      <article key={req.id} className="rounded-lg border bg-card p-4 text-xs">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <p className="text-sm font-semibold">
-                              {req.matter_number} — {req.matter_title}
-                            </p>
-                            <p className="text-muted-foreground">
-                              Requested by {req.requested_by_name ?? "Lawyer"} ·{" "}
-                              {formatDateTime(req.requested_at)} · Financial status:{" "}
-                              {req.checklist_snapshot.financial_status}
-                            </p>
-                            {req.notes && <p>Notes: {req.notes}</p>}
+                <div className="space-y-3">
+                  {pendingAccessItems.map((item) => (
+                    <article key={item.access_id} className="rounded-lg border bg-card p-4 text-sm shadow-card">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold tabular-nums">
+                              {item.matter_number ?? "Pending File"}
+                            </span>
+                            <StatusBadge
+                              status={item.pending_revocation_request_id ? "pending" : item.status}
+                            />
+                            {item.pending_revocation_request_id && (
+                              <Badge variant="outline" className="text-[11px]">
+                                Revocation Request
+                              </Badge>
+                            )}
                           </div>
-                          {isAdmin && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Input
-                                className="h-8 w-56 text-xs"
-                                value={closureDecisionNotes[req.id] ?? ""}
-                                onChange={(e) =>
-                                  setClosureDecisionNotes((prev) => ({
-                                    ...prev,
-                                    [req.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Decision reason (required)"
-                              />
+                          <p className="text-xs text-muted-foreground">
+                            Matter: {item.matter_title ?? "Pending administrator approval"} · Client:{" "}
+                            {item.client_name ?? "Pending administrator approval"}
+                          </p>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            Secretary: {item.secretary_name ?? "Assigned secretary"} · Invited by{" "}
+                            {item.invited_by_name ?? item.lawyer_name ?? "Firm lawyer"} ·{" "}
+                            {formatDateTime(item.invited_at)}
+                          </p>
+                          {item.pending_revocation_reason && (
+                            <p className="text-xs text-destructive">
+                              Revocation reason: {item.pending_revocation_reason}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {item.matter_id && !isSecretary && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openMatter(item.matter_id!)}
+                            >
+                              Open File
+                            </Button>
+                          )}
+                          {isAdmin && item.status === "pending" && (
+                            <>
                               <Button
                                 type="button"
                                 size="sm"
-                                disabled={
-                                  decideClosureMutation.isPending ||
-                                  !(closureDecisionNotes[req.id] ?? "").trim()
-                                }
+                                disabled={decideInviteMutation.isPending}
                                 onClick={() =>
-                                  decideClosureMutation.mutate({
+                                  decideInviteMutation.mutate({
                                     data: {
-                                      requestId: req.id,
-                                      decision: "approved",
-                                      decisionNotes: (closureDecisionNotes[req.id] ?? "").trim(),
+                                      accessId: item.access_id,
+                                      approve: true,
+                                      requestId: crypto.randomUUID(),
                                     },
                                   })
                                 }
                               >
-                                Approve Closure
+                                Approve Access
                               </Button>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                disabled={
-                                  decideClosureMutation.isPending ||
-                                  !(closureDecisionNotes[req.id] ?? "").trim()
-                                }
+                                disabled={decideInviteMutation.isPending}
                                 onClick={() =>
-                                  decideClosureMutation.mutate({
+                                  decideInviteMutation.mutate({
                                     data: {
-                                      requestId: req.id,
-                                      decision: "rejected",
-                                      decisionNotes: (closureDecisionNotes[req.id] ?? "").trim(),
+                                      accessId: item.access_id,
+                                      approve: false,
+                                      requestId: crypto.randomUUID(),
                                     },
                                   })
                                 }
                               >
                                 Reject
                               </Button>
-                            </div>
+                            </>
                           )}
+
+                          {isAdmin && item.pending_revocation_request_id && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={decideRevokeMutation.isPending}
+                                onClick={() =>
+                                  decideRevokeMutation.mutate({
+                                    data: {
+                                      accessRequestId: item.pending_revocation_request_id!,
+                                      approve: true,
+                                      requestId: crypto.randomUUID(),
+                                    },
+                                  })
+                                }
+                              >
+                                Approve Revocation
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={decideRevokeMutation.isPending}
+                                onClick={() =>
+                                  decideRevokeMutation.mutate({
+                                    data: {
+                                      accessRequestId: item.pending_revocation_request_id!,
+                                      approve: false,
+                                      requestId: crypto.randomUUID(),
+                                    },
+                                  })
+                                }
+                              >
+                                Deny
+                              </Button>
+                            </>
+                          )}
+
+                          {isSecretary && <StatusBadge status="pending" />}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </TabsContent>
+
+            {canRegister && (
+              <TabsContent value="closures" className="space-y-3">
+                <p className="text-xs text-muted-foreground">
+                  Files with remaining financial or document checklist items require Administrator
+                  approval before marking Closed.
+                </p>
+                {pendingClosures.length === 0 ? (
+                  <div className="rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
+                    No pending file closure requests.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingClosures.map((req) => (
+                      <article key={req.id} className="rounded-lg border bg-card p-4 text-xs shadow-card">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold tabular-nums">
+                                {req.matter_number} — {req.matter_title}
+                              </p>
+                              <StatusBadge status={req.checklist_snapshot.financial_status} />
+                            </div>
+                            <p className="text-muted-foreground tabular-nums">
+                              Requested by {req.requested_by_name ?? "Lawyer"} ·{" "}
+                              {formatDateTime(req.requested_at)}
+                            </p>
+                            {req.notes && <p className="text-foreground/90">Notes: {req.notes}</p>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openMatter(req.matter_id)}
+                            >
+                              Open File
+                            </Button>
+                            {isAdmin && (
+                              <>
+                                <Input
+                                  className="h-8 w-56 text-xs"
+                                  value={closureDecisionNotes[req.id] ?? ""}
+                                  onChange={(e) =>
+                                    setClosureDecisionNotes((prev) => ({
+                                      ...prev,
+                                      [req.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Decision reason (required)"
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={
+                                    decideClosureMutation.isPending ||
+                                    !(closureDecisionNotes[req.id] ?? "").trim()
+                                  }
+                                  onClick={() =>
+                                    decideClosureMutation.mutate({
+                                      data: {
+                                        requestId: req.id,
+                                        decision: "approved",
+                                        decisionNotes: (closureDecisionNotes[req.id] ?? "").trim(),
+                                      },
+                                    })
+                                  }
+                                >
+                                  Approve Closure
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={
+                                    decideClosureMutation.isPending ||
+                                    !(closureDecisionNotes[req.id] ?? "").trim()
+                                  }
+                                  onClick={() =>
+                                    decideClosureMutation.mutate({
+                                      data: {
+                                        requestId: req.id,
+                                        decision: "rejected",
+                                        decisionNotes: (closureDecisionNotes[req.id] ?? "").trim(),
+                                      },
+                                    })
+                                  }
+                                >
+                                  Reject
+                                </Button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </article>
                     ))}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="border-t pt-6">
-            <CorrectionsQueuePanel
-              isAdmin={isAdmin}
-              currentUserId={me?.user.id ?? ""}
-              onInspectMatter={(id) => openMatter(id)}
-            />
-          </div>
+                  </div>
+                )}
+              </TabsContent>
+            )}
+
+            {canRegister && (
+              <TabsContent value="corrections">
+                <CorrectionsQueuePanel
+                  isAdmin={isAdmin}
+                  currentUserId={me?.user.id ?? ""}
+                  onInspectMatter={(id) => openMatter(id)}
+                />
+              </TabsContent>
+            )}
+          </Tabs>
         </section>
       ) : activeTab === "diary" ? (
         <CourtDiaryPanel
@@ -771,503 +1016,337 @@ function WorkspacePage() {
         />
       ) : activeTab === "clients" ? (
         <section className="no-print space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">
-                {isAdmin ? "Firm Client Registry" : "My Authorized Clients"}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Clients associated with authorized legal matters.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                className="w-64"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search client name, number, or phone"
-              />
-              {canRegister && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setClientOpen((open) => !open)}
-                >
-                  {clientOpen ? "Close Client Form" : "Register Client"}
+          <PageHeader
+            title={isAdmin ? "Firm Client Registry" : "My Authorized Clients"}
+            description="Clients associated with authorized legal matters. Click a row to view contact info and linked files."
+            actions={
+              canRegister ? (
+                <Button type="button" size="sm" onClick={() => setClientOpen(true)}>
+                  <Plus className="h-4 w-4" /> Register Client
                 </Button>
-              )}
-            </div>
-          </div>
-
-          {clientOpen && canRegister && (
-            <form
-              onSubmit={submitClient}
-              className="grid gap-3 rounded-lg border bg-card p-5 md:grid-cols-2"
-            >
-              <h3 className="text-base font-medium md:col-span-2">Register Client</h3>
-              <Input
-                required
-                minLength={2}
-                maxLength={200}
-                value={clientName}
-                onChange={(event) => setClientName(event.target.value)}
-                placeholder="Full name or company name"
-              />
-              <select
-                aria-label="Client type"
-                className="h-10 rounded-md border bg-background px-3 text-sm"
-                value={clientType}
-                onChange={(event) => setClientType(event.target.value as typeof clientType)}
-              >
-                <option value="individual">Individual</option>
-                <option value="company">Company</option>
-              </select>
-              <Input
-                value={clientIdNumber}
-                onChange={(event) => setClientIdNumber(event.target.value)}
-                placeholder="Identity / Registration number (optional)"
-              />
-              <Input
-                value={clientKraPin}
-                onChange={(event) => setClientKraPin(event.target.value)}
-                placeholder="KRA PIN (optional)"
-              />
-              <Input
-                type="tel"
-                value={clientPhone}
-                onChange={(event) => setClientPhone(event.target.value)}
-                placeholder="Phone (optional)"
-              />
-              <Input
-                type="email"
-                value={clientEmail}
-                onChange={(event) => setClientEmail(event.target.value)}
-                placeholder="Email (optional)"
-              />
-              <Input
-                value={clientPostalAddress}
-                onChange={(event) => setClientPostalAddress(event.target.value)}
-                placeholder="Postal address (optional)"
-              />
-              <Input
-                value={clientPhysicalAddress}
-                onChange={(event) => setClientPhysicalAddress(event.target.value)}
-                placeholder="Physical address (optional)"
-              />
-              <Input
-                className="md:col-span-2"
-                value={clientNotes}
-                onChange={(event) => setClientNotes(event.target.value)}
-                placeholder="Client notes (optional)"
-              />
-              <div className="md:col-span-2">
-                <Button loading={clientMutation.isPending}>
-                  {clientMutation.isPending ? "Saving…" : "Save Client"}
-                </Button>
-              </div>
-            </form>
-          )}
+              ) : undefined
+            }
+          />
 
           {clients.isLoading ? (
             <LoadingState label="Loading authorized clients…" />
           ) : (
-            <div className="overflow-x-auto rounded-lg border bg-card">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-muted/50 text-muted-foreground">
-                  <tr>
-                    <th className="p-3">Client No.</th>
-                    <th className="p-3">Full Name / Company</th>
-                    <th className="p-3">Type</th>
-                    <th className="p-3">Phone</th>
-                    <th className="p-3">Email</th>
-                    <th className="p-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(clients.data ?? []).map((client) => (
-                    <tr key={client.id} className="border-t transition-colors hover:bg-muted/40">
-                      <td className="p-3 font-medium">{client.client_number}</td>
-                      <td className="p-3">{client.full_name}</td>
-                      <td className="p-3 capitalize">{client.client_type}</td>
-                      <td className="p-3">{client.phone ?? "—"}</td>
-                      <td className="p-3">{client.email ?? "—"}</td>
-                      <td className="p-3">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setSearch(client.full_name);
-                            selectTab("files", "all");
-                          }}
-                        >
-                          View Files
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!clients.isLoading && (clients.data?.length ?? 0) === 0 && (
-                    <tr>
-                      <td colSpan={6} className="p-6 text-center text-muted-foreground">
-                        No authorized clients found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              rows={clients.data ?? []}
+              columns={clientColumns}
+              getId={(c) => c.id}
+              searchValue={search}
+              onSearchChange={setSearch}
+              searchText={(c) => `${c.client_number} ${c.full_name} ${c.phone ?? ""} ${c.email ?? ""}`}
+              placeholder="Search client name, number, or phone…"
+              emptyTitle="No authorized clients found"
+              emptyDescription="Register a client to associate new legal files."
+              onRowClick={(client) => setSelectedClientDetail(client)}
+            />
           )}
         </section>
       ) : activeTab === "finance" ? (
-        <section className="space-y-6">
-          <div className="no-print space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold">Finance &amp; Per-File Statements</h2>
-                <p className="text-xs text-muted-foreground">
-                  Independent per-file ledgers separating legal fees, client funds, and third-party
-                  disbursements.
-                </p>
+        <section className="space-y-5">
+          {activeFinanceMatter ? (
+            <>
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="-ml-2 h-8 px-2 text-muted-foreground hover:text-foreground"
+                    onClick={() => setFinanceMatterId(null)}
+                  >
+                    <ArrowLeft className="h-4 w-4" /> Finance Directory
+                  </Button>
+                  <span className="text-muted-foreground/50">|</span>
+                  <span className="font-semibold tabular-nums">
+                    {activeFinanceMatter.matter_number}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {activeFinanceMatter.title} · {activeFinanceMatter.client_name}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openMatter(activeFinanceMatter.id)}
+                >
+                  Open Legal File
+                </Button>
               </div>
-              <Input
-                className="w-64"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Filter file, client, or court no."
+              <MatterFinancePanel
+                matterId={activeFinanceMatter.id}
+                categoryCode={activeFinanceMatter.category_code}
+                documents={financeDocumentsQuery.data ?? []}
+                isAdmin={isAdmin}
+                currentUserId={me?.user.id ?? ""}
               />
+            </>
+          ) : (
+            <div className="no-print space-y-5">
+              <PageHeader
+                title="Finance & Per-File Statements"
+                description="Select any authorized file to open its independent legal fees, client funds, and disbursements statement."
+              />
+
+              {matters.isLoading ? (
+                <LoadingState label="Loading financial files…" />
+              ) : (
+                <DataTable
+                  rows={allMatters}
+                  getId={(m) => m.id}
+                  searchValue={search}
+                  onSearchChange={setSearch}
+                  searchText={(m) =>
+                    `${m.matter_number} ${m.external_case_number ?? ""} ${m.title} ${m.client_name}`
+                  }
+                  placeholder="Filter file, client, or court number…"
+                  emptyTitle="No authorized files available"
+                  emptyDescription="Files with financial ledger scope will appear here."
+                  onRowClick={(matter) => setFinanceMatterId(matter.id)}
+                  columns={[
+                    {
+                      key: "matter_number",
+                      header: "File No.",
+                      cell: (m) => (
+                        <span className="font-medium tabular-nums text-foreground">
+                          {m.matter_number}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "title",
+                      header: "Matter & Client",
+                      cell: (m) => (
+                        <div>
+                          <p className="font-medium text-foreground">{m.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {m.client_name} · {m.category_label ?? m.matter_type}
+                          </p>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "lawyer",
+                      header: "Responsible Lawyer",
+                      hideOnMobile: true,
+                      cell: (m) => (
+                        <span className="text-xs">
+                          {m.responsible_advocate === me?.user.id
+                            ? "You"
+                            : (m.responsible_lawyer_name ?? "Assigned lawyer")}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: "status",
+                      header: "Legal & Financial Status",
+                      cell: (m) => (
+                        <div className="flex flex-wrap gap-1">
+                          <StatusBadge status={m.legal_status ?? m.status} />
+                          {m.financial_status && <StatusBadge status={m.financial_status} />}
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "actions",
+                      header: "Ledger",
+                      className: "text-right",
+                      cell: (m) => (
+                        <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setFinanceMatterId(m.id)}
+                          >
+                            Open Statement
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          )}
+        </section>
+      ) : activeTab === "files" ? (
+        <div className="no-print space-y-5">
+          <PageHeader
+            title={categoryHeading(activeCategory, isSecretary)}
+            description={
+              isSecretary
+                ? "Files explicitly assigned to you with stage and court schedule access."
+                : "Practice matter register organized by category, legal lifecycle, and billing status."
+            }
+            actions={
+              canRegister ? (
+                <Button type="button" size="sm" onClick={() => startNewFile(activeCategory)}>
+                  <Plus className="h-4 w-4" /> Open Legal File
+                </Button>
+              ) : undefined
+            }
+          />
+
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["all", "All Files"],
+                  ["litigation", "Litigation"],
+                  ["conveyancing", "Conveyancing"],
+                  ["other", "Other Practice Areas"],
+                ] as const
+              ).map(([catKey, label]) => {
+                const isSelected =
+                  catKey === "litigation" ? isLitigationFilter : activeCategory === catKey;
+                return (
+                  <Button
+                    key={catKey}
+                    type="button"
+                    size="sm"
+                    variant={isSelected ? "default" : "outline"}
+                    onClick={() => selectTab("files", catKey)}
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
             </div>
 
-            {matters.isLoading ? (
-              <LoadingState label="Loading financial files…" />
-            ) : (
-              <div className="overflow-x-auto rounded-lg border bg-card">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/50 text-muted-foreground">
-                    <tr>
-                      <th className="p-3">Internal File</th>
-                      <th className="p-3">Matter &amp; Client</th>
-                      <th className="p-3">Category</th>
-                      <th className="p-3">Responsible Lawyer</th>
-                      <th className="p-3">Legal &amp; Financial Status</th>
-                      <th className="p-3">Ledger</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allMatters.map((matter) => {
-                      const isSelected = activeFinanceMatter?.id === matter.id;
-                      return (
-                        <tr
-                          key={matter.id}
-                          className="border-t transition-colors hover:bg-muted/40"
-                        >
-                          <td className="p-3 font-medium">{matter.matter_number}</td>
-                          <td className="p-3">
-                            <div className="font-medium">{matter.title}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {matter.client_name}
-                            </div>
-                          </td>
-                          <td className="p-3 text-xs">
-                            {matter.category_label ?? matter.matter_type}
-                          </td>
-                          <td className="p-3 text-xs">
-                            {matter.responsible_advocate === me?.user.id
-                              ? "You"
-                              : (matter.responsible_lawyer_name ?? "Assigned lawyer")}
-                          </td>
-                          <td className="p-3">
-                            <div className="flex flex-wrap gap-1">
-                              <Badge variant="outline" className="text-[10px] uppercase">
-                                {(matter.legal_status ?? matter.status).replace(/_/g, " ")}
-                              </Badge>
-                              {matter.financial_status && (
-                                <Badge variant="secondary" className="text-[10px]">
-                                  {matter.financial_status}
-                                </Badge>
-                              )}
-                            </div>
-                          </td>
-                          <td className="p-3">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={isSelected ? "default" : "outline"}
-                              onClick={() => setFinanceMatterId(matter.id)}
-                            >
-                              {isSelected ? "Active Ledger" : "Open Statement"}
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!matters.isLoading && allMatters.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="p-6 text-center text-muted-foreground">
-                          No authorized files available for financial statements.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+            {isLitigationFilter && (
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["litigation", "All Litigation"],
+                    ["civil_litigation", "Civil Litigation"],
+                    ["criminal_litigation", "Criminal Litigation"],
+                  ] as const
+                ).map(([catKey, label]) => (
+                  <Button
+                    key={catKey}
+                    type="button"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    variant={activeCategory === catKey ? "secondary" : "ghost"}
+                    onClick={() => selectTab("files", catKey)}
+                  >
+                    {label}
+                  </Button>
+                ))}
               </div>
             )}
           </div>
 
-          {activeFinanceMatter && (
-            <MatterFinancePanel
-              matterId={activeFinanceMatter.id}
-              categoryCode={activeFinanceMatter.category_code}
-              documents={financeDocumentsQuery.data ?? []}
-              isAdmin={isAdmin}
-              currentUserId={me?.user.id ?? ""}
-            />
-          )}
-        </section>
-      ) : activeTab === "files" ? (
-        <div className="no-print space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">
-                {categoryHeading(activeCategory, isSecretary)}
-              </h2>
-              {isLitigationFilter && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      ["litigation", "All Litigation"],
-                      ["civil_litigation", "Civil Litigation"],
-                      ["criminal_litigation", "Criminal Litigation"],
-                    ] as const
-                  ).map(([catKey, label]) => (
-                    <Button
-                      key={catKey}
-                      type="button"
-                      size="sm"
-                      variant={activeCategory === catKey ? "default" : "outline"}
-                      onClick={() => selectTab("files", catKey)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                className="w-64"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search file, client, or court number"
-              />
-              {canRegister && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setClientOpen(true);
-                    selectTab("clients");
-                  }}
-                >
-                  Register Client
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {matterOpen && canRegister && (
-            <form
-              onSubmit={submitMatter}
-              className="grid gap-3 rounded-lg border bg-card p-5 md:grid-cols-2"
-            >
-              <div className="flex items-center justify-between md:col-span-2">
-                <h3 className="text-base font-medium">Open Legal File</h3>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setMatterOpen(false)}
-                >
-                  Close Form
-                </Button>
-              </div>
-              <select
-                required
-                aria-label="Client"
-                className="h-10 rounded-md border bg-background px-3 text-sm"
-                value={selectedClient}
-                onChange={(event) => setSelectedClient(event.target.value)}
-              >
-                <option value="">Select client</option>
-                {(clients.data ?? []).map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {client.client_number} · {client.full_name}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Practice category"
-                className="h-10 rounded-md border bg-background px-3 text-sm"
-                value={categoryCode}
-                onChange={(event) => setCategoryCode(event.target.value)}
-              >
-                {(enabledCategories.length > 0
-                  ? enabledCategories
-                  : [{ code: "civil_litigation", label: "Civil Litigation", file_prefix: "CIV" }]
-                ).map((cat) => (
-                  <option key={cat.code} value={cat.code}>
-                    {cat.label} ({cat.file_prefix})
-                  </option>
-                ))}
-              </select>
-              <Input
-                required
-                minLength={2}
-                maxLength={240}
-                value={matterTitle}
-                onChange={(event) => setMatterTitle(event.target.value)}
-                placeholder="Matter title"
-              />
-              {selectedCategory?.is_court_going && (
-                <Input
-                  maxLength={120}
-                  value={externalCaseNumber}
-                  onChange={(event) => setExternalCaseNumber(event.target.value)}
-                  placeholder="External court case number (optional)"
-                />
-              )}
-              <Input
-                maxLength={200}
-                value={opposingParty}
-                onChange={(event) => setOpposingParty(event.target.value)}
-                placeholder="Opposing party / counterparty (optional)"
-              />
-              <Input
-                maxLength={200}
-                value={courtOrRegistry}
-                onChange={(event) => setCourtOrRegistry(event.target.value)}
-                placeholder="Court or relevant registry (optional)"
-              />
-              <Input
-                maxLength={1000}
-                className="md:col-span-2"
-                value={briefDescription}
-                onChange={(event) => setBriefDescription(event.target.value)}
-                placeholder="Brief description of the matter (optional)"
-              />
-              {isAdmin && (
-                <select
-                  required
-                  aria-label="Responsible lawyer"
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                  value={responsibleAdvocate}
-                  onChange={(event) => setResponsibleAdvocate(event.target.value)}
-                >
-                  <option value="">Select responsible lawyer</option>
-                  {activeLawyers.map((lawyer) => (
-                    <option key={lawyer.user_id} value={lawyer.user_id}>
-                      {lawyer.full_name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <div className="md:col-span-2">
-                <Button
-                  loading={matterMutation.isPending}
-                  disabled={!canOpenMatter || !selectedClient}
-                >
-                  {matterMutation.isPending ? "Opening…" : "Open File"}
-                </Button>
-              </div>
-            </form>
-          )}
-
           {matters.isLoading ? (
             <LoadingState label="Loading authorized files…" />
           ) : (
-            <div className="overflow-x-auto rounded-lg border bg-card">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-muted/50 text-muted-foreground">
-                  <tr>
-                    <th className="p-3">Internal File</th>
-                    <th className="p-3">Court Number</th>
-                    <th className="p-3">Client</th>
-                    <th className="p-3">Matter &amp; Category</th>
-                    <th className="p-3">Responsible Lawyer</th>
-                    <th className="p-3">Stage &amp; Status</th>
-                    <th className="p-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMatters.map((matter) => (
-                    <tr key={matter.id} className="border-t transition-colors hover:bg-muted/40">
-                      <td className="p-3 font-medium">{matter.matter_number}</td>
-                      <td className="p-3">{matter.external_case_number ?? "—"}</td>
-                      <td className="p-3">{matter.client_name}</td>
-                      <td className="p-3">
-                        <div className="font-medium">{matter.title}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {matter.category_label ?? matter.matter_type}
-                          {matter.opposing_party ? ` · vs. ${matter.opposing_party}` : ""}
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        {matter.responsible_advocate === me?.user.id
-                          ? "You"
-                          : (matter.responsible_lawyer_name ?? "Assigned lawyer")}
-                      </td>
-                      <td className="p-3">
-                        <div>{matter.current_stage ?? "Initial"}</div>
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          <Badge variant="outline" className="text-[10px] uppercase">
-                            {(matter.legal_status ?? matter.status).replace(/_/g, " ")}
-                          </Badge>
-                          {!isSecretary && matter.financial_status && (
-                            <Badge variant="secondary" className="text-[10px]">
-                              {matter.financial_status}
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={selectedMatterId === matter.id ? "default" : "outline"}
-                          onClick={() =>
-                            selectedMatterId === matter.id ? closeMatter() : openMatter(matter.id)
-                          }
-                        >
-                          {selectedMatterId === matter.id ? "Hide File" : "Inspect File"}
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!matters.isLoading && filteredMatters.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="p-6 text-center text-muted-foreground">
-                        {isSecretary
-                          ? "No files have been assigned to you yet."
-                          : "No authorized files found in this category."}
-                      </td>
-                    </tr>
+            <DataTable
+              rows={filteredMatters}
+              columns={matterColumns}
+              getId={(m) => m.id}
+              searchValue={search}
+              onSearchChange={setSearch}
+              searchText={(m) =>
+                `${m.matter_number} ${m.external_case_number ?? ""} ${m.title} ${m.client_name} ${m.opposing_party ?? ""}`
+              }
+              placeholder="Search file, client, or court number…"
+              emptyTitle={isSecretary ? "No assigned files found" : "No authorized files found"}
+              emptyDescription="Adjust category or status filters, or open a new legal file."
+              onRowClick={(matter) => openMatter(matter.id)}
+              toolbarActions={
+                <>
+                  <select
+                    aria-label="Filter by legal status"
+                    className={`${selectClass} w-40 bg-card`}
+                    value={legalStatusFilter}
+                    onChange={(e) => setLegalStatusFilter(e.target.value)}
+                  >
+                    <option value="all">All legal statuses</option>
+                    <option value="active">Active</option>
+                    <option value="awaiting_court_action">Awaiting court action</option>
+                    <option value="concluded">Concluded</option>
+                    <option value="closed">Closed</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                  {!isSecretary && (
+                    <select
+                      aria-label="Filter by financial status"
+                      className={`${selectClass} w-40 bg-card`}
+                      value={financeStatusFilter}
+                      onChange={(e) => setFinanceStatusFilter(e.target.value)}
+                    >
+                      <option value="all">All financial statuses</option>
+                      <option value="unpaid">Unpaid</option>
+                      <option value="partially_paid">Partially paid</option>
+                      <option value="paid">Paid</option>
+                    </select>
                   )}
-                </tbody>
-              </table>
-            </div>
+                </>
+              }
+            />
           )}
         </div>
       ) : (
         <div className="no-print space-y-6">
+          <PageHeader
+            title={
+              isAdmin
+                ? "Administrator Morning Briefing"
+                : isLawyer
+                  ? "My Practice Briefing"
+                  : "Operational Briefing"
+            }
+            description={
+              isAdmin
+                ? "Firm-wide operational health, action queues, and lawyer workloads."
+                : isLawyer
+                  ? "Your active files, upcoming court attendances, and fee balances."
+                  : "Your assigned files, court schedule, and pending file invitations."
+            }
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && (
+                  <select
+                    aria-label="Inspect lawyer workspace"
+                    className={`${selectClass} w-56 bg-card`}
+                    value={lawyerFilter}
+                    onChange={(event) => {
+                      setLawyerFilter(event.target.value);
+                      closeMatter();
+                    }}
+                  >
+                    <option value="">All firm files (Firm View)</option>
+                    {activeLawyers.map((lawyer) => (
+                      <option key={lawyer.user_id} value={lawyer.user_id}>
+                        Inspect: {lawyer.full_name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {canRegister && (
+                  <Button type="button" size="sm" onClick={() => startNewFile(activeCategory)}>
+                    <Plus className="h-4 w-4" /> Open Legal File
+                  </Button>
+                )}
+              </div>
+            }
+          />
+
           <DashboardOverview
             selectedLawyerId={lawyerFilter}
-            onInspectLawyer={(id) => {
-              setLawyerFilter(id);
-              setSelectedMatterId(null);
+            onInspectLawyer={(nextId) => {
+              setLawyerFilter(nextId);
+              closeMatter();
             }}
             onOpenApprovals={() => selectTab("approvals")}
             onOpenFiles={(cat) => selectTab("files", cat)}
             onOpenDiary={() => selectTab("diary")}
+            onOpenReminders={() => selectTab("reminders")}
             onOpenFinance={canRegister ? () => selectTab("finance") : undefined}
           />
 
@@ -1288,68 +1367,384 @@ function WorkspacePage() {
             {matters.isLoading ? (
               <LoadingState label="Loading files…" />
             ) : (
-              <div className="overflow-x-auto rounded-lg border bg-card">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/50 text-muted-foreground">
-                    <tr>
-                      <th className="p-3">Internal File</th>
-                      <th className="p-3">Client</th>
-                      <th className="p-3">Matter &amp; Category</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allMatters.slice(0, 5).map((matter) => (
-                      <tr key={matter.id} className="border-t transition-colors hover:bg-muted/40">
-                        <td className="p-3 font-medium">{matter.matter_number}</td>
-                        <td className="p-3">{matter.client_name}</td>
-                        <td className="p-3">
-                          <div className="font-medium">{matter.title}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {matter.category_label ?? matter.matter_type}
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant="outline" className="text-[10px] uppercase">
-                              {(matter.legal_status ?? matter.status).replace(/_/g, " ")}
-                            </Badge>
-                            {!isSecretary && matter.financial_status && (
-                              <Badge variant="secondary" className="text-[10px]">
-                                {matter.financial_status}
-                              </Badge>
-                            )}
-                          </div>
-                        </td>
-                        <td className="p-3">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openMatter(matter.id)}
-                          >
-                            Inspect File
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                    {!matters.isLoading && allMatters.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="p-6 text-center text-muted-foreground">
-                          {isSecretary
-                            ? "No files have been assigned to you yet."
-                            : "No authorized files found."}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                rows={allMatters.slice(0, 5)}
+                columns={matterColumns}
+                getId={(m) => m.id}
+                searchText={(m) => `${m.matter_number} ${m.title} ${m.client_name}`}
+                hideSearch
+                hideFooter
+                emptyTitle={
+                  isSecretary ? "No files have been assigned to you yet" : "No authorized files found"
+                }
+                onRowClick={(matter) => openMatter(matter.id)}
+              />
             )}
           </section>
         </div>
       )}
+
+      {canRegister && (
+        <FormDrawer
+          open={clientOpen}
+          onOpenChange={setClientOpen}
+          title="Register Client"
+          description="Record a new individual or corporate client for matter registration."
+          submitLabel="Save Client"
+          busy={clientMutation.isPending}
+          onSubmit={submitClient}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="client-name-input">Full name or company name</Label>
+            <Input
+              id="client-name-input"
+              required
+              minLength={2}
+              maxLength={200}
+              value={clientName}
+              onChange={(event) => setClientName(event.target.value)}
+              placeholder="e.g. Wanjiku Mwangi or Acme Holdings Ltd"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="client-type-select">Client type</Label>
+              <select
+                id="client-type-select"
+                className={selectClass}
+                value={clientType}
+                onChange={(event) => setClientType(event.target.value as typeof clientType)}
+              >
+                <option value="individual">Individual</option>
+                <option value="company">Company</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="client-id-input">ID / Registration No. (optional)</Label>
+              <Input
+                id="client-id-input"
+                value={clientIdNumber}
+                onChange={(event) => setClientIdNumber(event.target.value)}
+                placeholder="National ID or Co. Reg"
+              />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="client-kra-input">KRA PIN (optional)</Label>
+              <Input
+                id="client-kra-input"
+                value={clientKraPin}
+                onChange={(event) => setClientKraPin(event.target.value)}
+                placeholder="A000000000Z"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="client-phone-input">Phone (optional)</Label>
+              <Input
+                id="client-phone-input"
+                type="tel"
+                value={clientPhone}
+                onChange={(event) => setClientPhone(event.target.value)}
+                placeholder="+254 7XX XXX XXX"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="client-email-input">Email (optional)</Label>
+            <Input
+              id="client-email-input"
+              type="email"
+              value={clientEmail}
+              onChange={(event) => setClientEmail(event.target.value)}
+              placeholder="client@example.com"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="client-postal-input">Postal address (optional)</Label>
+              <Input
+                id="client-postal-input"
+                value={clientPostalAddress}
+                onChange={(event) => setClientPostalAddress(event.target.value)}
+                placeholder="P.O. Box …"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="client-physical-input">Physical address (optional)</Label>
+              <Input
+                id="client-physical-input"
+                value={clientPhysicalAddress}
+                onChange={(event) => setClientPhysicalAddress(event.target.value)}
+                placeholder="Street, building, town"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="client-notes-input">Notes (optional)</Label>
+            <Textarea
+              id="client-notes-input"
+              rows={3}
+              value={clientNotes}
+              onChange={(event) => setClientNotes(event.target.value)}
+              placeholder="Intake remarks or special instructions…"
+            />
+          </div>
+        </FormDrawer>
+      )}
+
+      {canRegister && (
+        <FormDrawer
+          open={matterOpen}
+          onOpenChange={setMatterOpen}
+          title="Open Legal File"
+          description="Register a new legal matter with an assigned category and responsible lawyer."
+          submitLabel="Open File"
+          busy={matterMutation.isPending}
+          onSubmit={() => {
+            if (!canOpenMatter || !selectedClient) {
+              toast.error("Select a client and responsible lawyer first.");
+              return;
+            }
+            submitMatter();
+          }}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="matter-client-select">Client</Label>
+              <button
+                type="button"
+                className="text-xs font-medium text-primary hover:underline"
+                onClick={() => setClientOpen(true)}
+              >
+                + New Client
+              </button>
+            </div>
+            <select
+              id="matter-client-select"
+              required
+              className={selectClass}
+              value={selectedClient}
+              onChange={(event) => setSelectedClient(event.target.value)}
+            >
+              <option value="">Select client</option>
+              {(clients.data ?? []).map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.client_number} · {client.full_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="matter-category-select">Practice category</Label>
+            <select
+              id="matter-category-select"
+              className={selectClass}
+              value={categoryCode}
+              onChange={(event) => setCategoryCode(event.target.value)}
+            >
+              {(enabledCategories.length > 0
+                ? enabledCategories
+                : [{ code: "civil_litigation", label: "Civil Litigation", file_prefix: "CIV" }]
+              ).map((cat) => (
+                <option key={cat.code} value={cat.code}>
+                  {cat.label} ({cat.file_prefix})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="matter-title-input">Matter title</Label>
+            <Input
+              id="matter-title-input"
+              required
+              minLength={2}
+              maxLength={240}
+              value={matterTitle}
+              onChange={(event) => setMatterTitle(event.target.value)}
+              placeholder="e.g. Estate of … or Republic v. …"
+            />
+          </div>
+          {selectedCategory?.is_court_going && (
+            <div className="space-y-1.5">
+              <Label htmlFor="matter-court-no-input">External court case number (optional)</Label>
+              <Input
+                id="matter-court-no-input"
+                maxLength={120}
+                value={externalCaseNumber}
+                onChange={(event) => setExternalCaseNumber(event.target.value)}
+                placeholder="e.g. ELCC No. E123 of 2026"
+              />
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="matter-opposing-input">Opposing party (optional)</Label>
+              <Input
+                id="matter-opposing-input"
+                maxLength={200}
+                value={opposingParty}
+                onChange={(event) => setOpposingParty(event.target.value)}
+                placeholder="Counterparty name"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="matter-registry-input">Court / Registry (optional)</Label>
+              <Input
+                id="matter-registry-input"
+                maxLength={200}
+                value={courtOrRegistry}
+                onChange={(event) => setCourtOrRegistry(event.target.value)}
+                placeholder="Milimani / Lands Registry"
+              />
+            </div>
+          </div>
+          {isAdmin && (
+            <div className="space-y-1.5">
+              <Label htmlFor="matter-lawyer-select">Responsible lawyer</Label>
+              <select
+                id="matter-lawyer-select"
+                required
+                className={selectClass}
+                value={responsibleAdvocate}
+                onChange={(event) => setResponsibleAdvocate(event.target.value)}
+              >
+                <option value="">Select responsible lawyer</option>
+                {activeLawyers.map((lawyer) => (
+                  <option key={lawyer.user_id} value={lawyer.user_id}>
+                    {lawyer.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label htmlFor="matter-description-input">Brief description (optional)</Label>
+            <Textarea
+              id="matter-description-input"
+              maxLength={1000}
+              rows={3}
+              value={briefDescription}
+              onChange={(event) => setBriefDescription(event.target.value)}
+              placeholder="Summary of client instructions and scope…"
+            />
+          </div>
+        </FormDrawer>
+      )}
+
+      <Sheet
+        open={Boolean(selectedClientDetail)}
+        onOpenChange={(open) => !open && setSelectedClientDetail(null)}
+      >
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+          {selectedClientDetail && (
+            <>
+              <SheetHeader className="border-b px-6 py-4">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <User className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <SheetTitle>{selectedClientDetail.full_name}</SheetTitle>
+                    <SheetDescription className="tabular-nums">
+                      {selectedClientDetail.client_number} ·{" "}
+                      <span className="capitalize">{selectedClientDetail.client_type}</span>
+                    </SheetDescription>
+                  </div>
+                </div>
+              </SheetHeader>
+              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
+                <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Client Number</dt>
+                    <dd className="mt-0.5 font-medium tabular-nums">
+                      {selectedClientDetail.client_number}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Client Type</dt>
+                    <dd className="mt-0.5 font-medium capitalize">
+                      {selectedClientDetail.client_type}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Phone</dt>
+                    <dd className="mt-0.5 font-medium tabular-nums">
+                      {selectedClientDetail.phone ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Email</dt>
+                    <dd className="mt-0.5 font-medium break-all">
+                      {selectedClientDetail.email ?? "—"}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground">
+                  National ID, KRA PIN, and address records captured at intake are stored encrypted
+                  for confidentiality and omitted from directory listings.
+                </div>
+
+                <div className="space-y-2 border-t pt-4">
+                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    Authorized Legal Files
+                  </p>
+                  {allMatters
+                    .filter((m) => m.client_id === selectedClientDetail.id)
+                    .map((matter) => (
+                      <button
+                        key={matter.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedClientDetail(null);
+                          openMatter(matter.id);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-md border p-2.5 text-left text-xs transition-colors hover:bg-muted/40"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">
+                            {matter.matter_number} — {matter.title}
+                          </p>
+                          <p className="text-muted-foreground">
+                            {matter.category_label ?? matter.matter_type}
+                          </p>
+                        </div>
+                        <StatusBadge status={matter.legal_status ?? matter.status} />
+                      </button>
+                    ))}
+                  {allMatters.filter((m) => m.client_id === selectedClientDetail.id).length ===
+                    0 && (
+                    <p className="text-xs text-muted-foreground">
+                      No legal files linked yet under your scope.
+                    </p>
+                  )}
+                </div>
+              </div>
+              <SheetFooter className="border-t bg-muted/20 px-6 py-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSelectedClientDetail(null)}
+                >
+                  Close
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    preserveSearchOnNextTabRef.current = true;
+                    setSearch(selectedClientDetail.full_name);
+                    setSelectedClientDetail(null);
+                    selectTab("files", "all");
+                  }}
+                >
+                  View All Client Files
+                </Button>
+              </SheetFooter>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

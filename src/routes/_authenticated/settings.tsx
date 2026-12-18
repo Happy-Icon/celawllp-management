@@ -1,17 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Building2, Calendar, ShieldCheck, User } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { BellRing, Building2, Calendar, ShieldCheck, User } from "lucide-react";
 import { PageHeader } from "@/components/app/states";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { TIMEZONE } from "@/lib/format";
 import { GOOGLE_CALENDAR_SYNC_ENABLED } from "@/lib/google-calendar-config";
+import { readReminderScheduleSettings } from "@/server/modules/reminders.functions";
+import { ReminderScheduleSettingsCard } from "@/components/app/workspace/reminder-schedule-settings-card";
 import { ProfileSection } from "@/components/app/settings/profile-section";
 import { SecuritySection } from "@/components/app/settings/security-section";
 import { IntegrationsSection } from "@/components/app/settings/integrations-section";
 import { FirmWorkflowsSection } from "@/components/app/settings/firm-workflows-section";
 
+type SettingsSectionId = "profile" | "security" | "integrations" | "firm" | "reminders";
+
+const VALID_SECTIONS = new Set<SettingsSectionId>([
+  "profile",
+  "security",
+  "integrations",
+  "firm",
+  "reminders",
+]);
+
 export const Route = createFileRoute("/_authenticated/settings")({
+  validateSearch: (search: Record<string, unknown>): { section?: SettingsSectionId } => {
+    const raw = typeof search.section === "string" ? (search.section as SettingsSectionId) : undefined;
+    return raw && VALID_SECTIONS.has(raw) ? { section: raw } : {};
+  },
   head: () => ({
     meta: [
       { title: "Settings & Security — C & E Law LLP" },
@@ -24,8 +40,6 @@ export const Route = createFileRoute("/_authenticated/settings")({
   component: SettingsPage,
 });
 
-type SettingsSectionId = "profile" | "security" | "integrations" | "firm";
-
 interface SettingsNavItem {
   id: SettingsSectionId;
   label: string;
@@ -36,7 +50,13 @@ interface SettingsNavItem {
 
 function SettingsPage() {
   const { data: me } = useCurrentUser();
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>("profile");
+  const navigate = Route.useNavigate();
+  const { section: searchSection } = Route.useSearch();
+  const scheduleSettingsQuery = useQuery({
+    queryKey: ["workspace-reminder-schedule-settings"],
+    enabled: Boolean(me?.isAdmin),
+    queryFn: () => readReminderScheduleSettings(),
+  });
 
   const sections: SettingsNavItem[] = [
     {
@@ -71,11 +91,27 @@ function SettingsPage() {
             icon: Building2,
             badge: "Admin",
           },
+          {
+            id: "reminders" as const,
+            label: "Reminder Cadence",
+            subtitle: "Lead days & EAT dispatch",
+            icon: BellRing,
+            badge: "Admin",
+          },
         ]
       : []),
   ];
 
-  const resolvedSection = sections.some((s) => s.id === activeSection) ? activeSection : "profile";
+  const resolvedSection: SettingsSectionId =
+    searchSection && sections.some((s) => s.id === searchSection) ? searchSection : "profile";
+
+  function setActiveSection(id: SettingsSectionId) {
+    void navigate({
+      to: "/settings",
+      search: id === "profile" ? {} : { section: id },
+      replace: true,
+    });
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -180,6 +216,13 @@ function SettingsPage() {
             <IntegrationsSection />
           )}
           {resolvedSection === "firm" && me?.isAdmin && <FirmWorkflowsSection />}
+          {resolvedSection === "reminders" && me?.isAdmin && (
+            <ReminderScheduleSettingsCard
+              settings={scheduleSettingsQuery.data}
+              isLoading={scheduleSettingsQuery.isLoading}
+              defaultExpanded={true}
+            />
+          )}
         </section>
       </div>
     </div>

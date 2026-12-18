@@ -3,8 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/app/states";
+import { AuthLayout } from "@/components/app/auth-layout";
+import { OtpCodeInput } from "@/components/app/otp-code-input";
+import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 type SetupState = "loading" | "enroll" | "challenge" | "pending";
@@ -133,68 +135,75 @@ export function AdminMfaGate() {
   }
 
   return (
-    <div className="mx-auto mt-8 max-w-xl rounded-lg border bg-card p-6 shadow-sm">
-      <h1 className="text-xl font-semibold">Authenticator MFA required</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Verify with an authenticator app to continue into the C &amp; E Practice Portal.
-      </p>
-
-      {state === "loading" ? (
-        <LoadingState label="Checking authenticator status…" compact />
-      ) : state === "enroll" ? (
-        <Button className="mt-5" loading={busy} onClick={beginEnrollment}>
-          {busy ? "Starting setup…" : "Set up authenticator"}
-        </Button>
-      ) : (
-        <form onSubmit={verifyCode} className="mt-5 space-y-4">
-          {qrCode && (
-            <div className="space-y-3 rounded-md border p-4">
-              <p className="text-sm">Scan this QR code with your authenticator app.</p>
-              <img src={qrCode} alt="Authenticator setup QR code" className="mx-auto h-48 w-48" />
-              {secret && (
-                <p className="break-all font-mono text-xs text-muted-foreground">
-                  Manual setup key: {secret}
-                </p>
+    <AuthLayout
+      eyebrow="Administrator Verification"
+      title="Authenticator MFA required"
+      subtitle="Verify with an authenticator app to continue into the C & E Practice Portal."
+    >
+      <div className="rounded-xl border bg-card p-6 shadow-card">
+        {state === "loading" ? (
+          <LoadingState label="Checking authenticator status…" compact />
+        ) : state === "enroll" ? (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Administrator accounts must enroll a TOTP authenticator app before accessing firm
+              records.
+            </p>
+            <Button loading={busy} onClick={beginEnrollment}>
+              {busy ? "Starting setup…" : "Set up authenticator"}
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={verifyCode} className="space-y-4">
+            {qrCode && (
+              <div className="space-y-3 rounded-md border bg-muted/20 p-4">
+                <p className="text-sm">Scan this QR code with your authenticator app.</p>
+                <img src={qrCode} alt="Authenticator setup QR code" className="mx-auto h-48 w-48" />
+                {secret && (
+                  <p className="break-all font-mono text-xs text-muted-foreground">
+                    Manual setup key: {secret}
+                  </p>
+                )}
+              </div>
+            )}
+            {state === "pending" && !qrCode && (
+              <p className="text-sm text-muted-foreground">
+                An incomplete authenticator setup was found. Verify with its 6-digit code or
+                restart the setup.
+              </p>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="admin-totp-code">6-digit authenticator code</Label>
+              <OtpCodeInput
+                id="admin-totp-code"
+                length={6}
+                value={code}
+                onChange={setCode}
+                disabled={busy}
+                autoFocus
+                ariaLabel="Authenticator code"
+              />
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" loading={busy} disabled={code.length < 6}>
+                {busy ? "Verifying…" : "Verify and continue"}
+              </Button>
+              {state === "pending" && !qrCode && (
+                <Button type="button" variant="outline" disabled={busy} onClick={restartEnrollment}>
+                  Restart setup
+                </Button>
               )}
             </div>
-          )}
-          {state === "pending" && !qrCode && (
-            <p className="text-sm text-muted-foreground">
-              An incomplete authenticator setup was found. Verify with its code or restart the
-              setup.
-            </p>
-          )}
-          <label className="block space-y-1.5 text-sm" htmlFor="admin-totp-code">
-            <span>Authenticator code</span>
-            <Input
-              id="admin-totp-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={8}
-              value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
-              required
-            />
-          </label>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" loading={busy} disabled={code.length < 6}>
-              {busy ? "Verifying…" : "Verify and continue"}
-            </Button>
-            {state === "pending" && !qrCode && (
-              <Button type="button" variant="outline" disabled={busy} onClick={restartEnrollment}>
-                Restart setup
-              </Button>
-            )}
-          </div>
-        </form>
-      )}
-      {error && state === "enroll" && <p className="mt-3 text-sm text-destructive">{error}</p>}
-      <div className="mt-6 border-t pt-4">
-        <Button type="button" variant="outline" size="sm" onClick={signOut}>
-          Sign out
-        </Button>
+          </form>
+        )}
+        {error && state === "enroll" && <p className="mt-3 text-sm text-destructive">{error}</p>}
+        <div className="mt-6 border-t pt-4">
+          <Button type="button" variant="outline" size="sm" onClick={signOut}>
+            Sign out
+          </Button>
+        </div>
       </div>
-    </div>
+    </AuthLayout>
   );
 }

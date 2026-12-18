@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Check,
   Clock,
+  MoreHorizontal,
   Plus,
   Trash2,
   Video,
@@ -20,7 +21,23 @@ import { DataTable } from "@/components/app/data-table";
 import { StatusBadge } from "@/components/app/status-badge";
 import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
 import { CalendarConflictBanner } from "@/components/app/calendar-conflict-banner";
-import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -87,6 +104,7 @@ function ConsultationsPage() {
   } | null>(null);
   const [matterTitle, setMatterTitle] = useState("");
   const [clientType, setClientType] = useState<"individual" | "company">("individual");
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
   // Availability form state
   const [availOpen, setAvailOpen] = useState(false);
@@ -359,7 +377,7 @@ function ConsultationsPage() {
                   key: "slot",
                   header: "Preferred Slot",
                   cell: (r) => (
-                    <div className="space-y-0.5">
+                    <div className="space-y-0.5 tabular-nums">
                       <span>
                         {formatDate(r.preferred_date)} · {r.preferred_time}
                       </span>
@@ -385,7 +403,7 @@ function ConsultationsPage() {
                     me?.isAdmin ? (
                       <select
                         aria-label="Assign advocate"
-                        className="rounded-md border bg-transparent px-2 py-1 text-xs"
+                        className={`${selectClass} h-8 w-44 bg-card px-2.5 text-xs`}
                         value={r.assigned_advocate ?? ""}
                         onChange={(e) =>
                           updateConsultation.mutate({
@@ -412,126 +430,142 @@ function ConsultationsPage() {
                 {
                   key: "act",
                   header: "",
-                  cell: (r) => (
-                    <div className="flex flex-wrap items-center justify-end gap-1">
-                      {r.status === "pending" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={updateConsultation.isPending}
-                          onClick={() =>
-                            setConfirmTarget({
-                              id: r.id,
-                              client_name: r.client_name,
-                              client_email: r.client_email,
-                              practice_area: r.practice_area,
-                              preferred_date: r.preferred_date,
-                              preferred_time: r.preferred_time,
-                              assigned_advocate:
-                                r.assigned_advocate ?? advocates.data?.[0]?.id ?? "",
-                              includeClientInvite: false,
-                            })
-                          }
-                        >
-                          <Check className="h-3.5 w-3.5" /> Confirm
-                        </Button>
-                      )}
-                      {r.status !== "cancelled" && r.status !== "completed" && (
-                        <>
+                  className: "text-right",
+                  cell: (r) => {
+                    const hasOverflow =
+                      (r.status !== "cancelled" && r.status !== "completed") || Boolean(me?.isAdmin);
+                    return (
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {r.status === "pending" && (
                           <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Reschedule"
+                            size="sm"
+                            variant="outline"
+                            disabled={updateConsultation.isPending}
                             onClick={() =>
-                              setRescheduleTarget({
+                              setConfirmTarget({
                                 id: r.id,
                                 client_name: r.client_name,
                                 client_email: r.client_email,
                                 practice_area: r.practice_area,
                                 preferred_date: r.preferred_date,
                                 preferred_time: r.preferred_time,
-                                assigned_advocate: r.assigned_advocate,
-                                includeClientInvite: Boolean(r.google_meet_url),
+                                assigned_advocate:
+                                  r.assigned_advocate ?? advocates.data?.[0]?.id ?? "",
+                                includeClientInvite: false,
                               })
                             }
                           >
-                            <CalendarClock className="h-4 w-4" />
+                            <Check className="h-3.5 w-3.5" /> Confirm
                           </Button>
+                        )}
+                        {!r.converted_matter_id && r.status !== "cancelled" ? (
                           <Button
-                            size="icon"
-                            variant="ghost"
-                            aria-label="Cancel consultation"
-                            onClick={() =>
-                              updateConsultation.mutate({
+                            size="sm"
+                            onClick={() => {
+                              const defaultLawyer =
+                                r.assigned_advocate ??
+                                (!me?.isAdmin ? me?.user.id : advocates.data?.[0]?.id) ??
+                                "";
+                              setConvertTarget({
                                 id: r.id,
-                                patch: { status: "cancelled" },
-                                emailNotice: {
-                                  template: "consultation-cancelled",
-                                },
-                              })
-                            }
+                                client_name: r.client_name,
+                                practice_area: r.practice_area,
+                                practice_area_label: r.practice_area_label,
+                                assigned_advocate: defaultLawyer,
+                                originallyAssigned: Boolean(r.assigned_advocate),
+                              });
+                              setMatterTitle(
+                                `${r.client_name} — ${r.practice_area_label || matterTypeLabel(r.practice_area)}`,
+                              );
+                            }}
                           >
-                            <X className="h-4 w-4" />
+                            <ArrowRightCircle className="h-3.5 w-3.5" /> Convert
                           </Button>
-                        </>
-                      )}
-                      {!r.converted_matter_id && r.status !== "cancelled" ? (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            const defaultLawyer =
-                              r.assigned_advocate ??
-                              (!me?.isAdmin ? me?.user.id : advocates.data?.[0]?.id) ??
-                              "";
-                            setConvertTarget({
-                              id: r.id,
-                              client_name: r.client_name,
-                              practice_area: r.practice_area,
-                              practice_area_label: r.practice_area_label,
-                              assigned_advocate: defaultLawyer,
-                              originallyAssigned: Boolean(r.assigned_advocate),
-                            });
-                            setMatterTitle(
-                              `${r.client_name} — ${r.practice_area_label || matterTypeLabel(r.practice_area)}`,
-                            );
-                          }}
-                        >
-                          <ArrowRightCircle className="h-3.5 w-3.5" /> Convert
-                        </Button>
-                      ) : r.converted_matter_id ? (
-                        import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? (
-                          <Link
-                            to="/workspace"
-                            search={{ tab: "files" }}
-                            className="text-xs font-medium text-primary hover:underline"
-                          >
-                            View in Files &rarr;
-                          </Link>
-                        ) : (
-                          <Link
-                            to="/matters/$matterId"
-                            params={{ matterId: r.converted_matter_id }}
-                            className="text-xs font-medium text-primary hover:underline"
-                          >
-                            View matter &rarr;
-                          </Link>
-                        )
-                      ) : null}
-                      {me?.isAdmin && (
-                        <ConfirmDialog
-                          title="Delete consultation?"
-                          description="This permanently removes this booking request."
-                          confirmLabel="Delete"
-                          onConfirm={() => removeCons.mutate(r.id)}
-                          trigger={
-                            <Button size="icon" variant="ghost" aria-label="Delete consultation">
-                              <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                            </Button>
-                          }
-                        />
-                      )}
-                    </div>
-                  ),
+                        ) : r.converted_matter_id ? (
+                          import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? (
+                            <Link
+                              to="/workspace"
+                              search={{ tab: "files" }}
+                              className="text-xs font-medium text-primary hover:underline"
+                            >
+                              View in Files &rarr;
+                            </Link>
+                          ) : (
+                            <Link
+                              to="/matters/$matterId"
+                              params={{ matterId: r.converted_matter_id }}
+                              className="text-xs font-medium text-primary hover:underline"
+                            >
+                              View matter &rarr;
+                            </Link>
+                          )
+                        ) : null}
+                        {hasOverflow && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 px-0"
+                                aria-label="More consultation actions"
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              {r.status !== "cancelled" && r.status !== "completed" && (
+                                <>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      setRescheduleTarget({
+                                        id: r.id,
+                                        client_name: r.client_name,
+                                        client_email: r.client_email,
+                                        practice_area: r.practice_area,
+                                        preferred_date: r.preferred_date,
+                                        preferred_time: r.preferred_time,
+                                        assigned_advocate: r.assigned_advocate,
+                                        includeClientInvite: Boolean(r.google_meet_url),
+                                      })
+                                    }
+                                  >
+                                    <CalendarClock className="h-4 w-4" /> Reschedule
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      updateConsultation.mutate({
+                                        id: r.id,
+                                        patch: { status: "cancelled" },
+                                        emailNotice: {
+                                          template: "consultation-cancelled",
+                                        },
+                                      })
+                                    }
+                                  >
+                                    <X className="h-4 w-4" /> Cancel consultation
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                              {me?.isAdmin && (
+                                <>
+                                  {r.status !== "cancelled" && r.status !== "completed" && (
+                                    <DropdownMenuSeparator />
+                                  )}
+                                  <DropdownMenuItem
+                                    className="text-destructive focus:text-destructive"
+                                    onClick={() => setDeleteTargetId(r.id)}
+                                  >
+                                    <Trash2 className="h-4 w-4" /> Delete consultation
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                    );
+                  },
                 },
               ]}
             />
@@ -855,6 +889,31 @@ function ConsultationsPage() {
           </div>
         )}
       </FormDialog>
+
+      <AlertDialog
+        open={Boolean(deleteTargetId)}
+        onOpenChange={(open) => !open && setDeleteTargetId(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete consultation?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes this booking request from the intake log.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (deleteTargetId) removeCons.mutate(deleteTargetId);
+                setDeleteTargetId(null);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

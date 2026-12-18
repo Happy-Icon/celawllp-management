@@ -60,6 +60,7 @@ const emptyPost = {
   author_id: "",
   status: "draft" as "draft" | "published",
   cover_image_path: "",
+  published_at: null as string | null,
 };
 
 function WebsiteCmsPage() {
@@ -185,7 +186,10 @@ function WebsiteCmsPage() {
         content_md: postForm.content_md,
         author_id: postForm.author_id || null,
         status: postForm.status,
-        published_at: postForm.status === "published" ? new Date().toISOString() : null,
+        published_at:
+          postForm.status === "published"
+            ? postForm.published_at ?? new Date().toISOString()
+            : null,
         cover_image_path,
         ...(postEditId ? {} : { created_by: user?.id }),
       };
@@ -360,7 +364,7 @@ function WebsiteCmsPage() {
                 {
                   key: "pub",
                   header: "Visibility",
-                  cell: (r) => <StatusBadge status={r.is_published ? "completed" : "pending"} />,
+                  cell: (r) => <StatusBadge status={r.is_published ? "published" : "hidden"} />,
                 },
                 {
                   key: "act",
@@ -516,8 +520,13 @@ function WebsiteCmsPage() {
                 },
                 { key: "c", header: "Category", cell: (r) => r.category },
                 { key: "a", header: "Author", cell: (r) => r.author?.full_name ?? "Editorial", hideOnMobile: true },
-                { key: "st", header: "Status", cell: (r) => <StatusBadge status={r.status === "published" ? "completed" : "pending"} /> },
-                { key: "d", header: "Published", cell: (r) => formatDate(r.published_at), hideOnMobile: true },
+                { key: "st", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+                {
+                  key: "d",
+                  header: "Published",
+                  hideOnMobile: true,
+                  cell: (r) => <span className="tabular-nums">{formatDate(r.published_at)}</span>,
+                },
                 {
                   key: "act",
                   header: "",
@@ -538,6 +547,7 @@ function WebsiteCmsPage() {
                             author_id: r.author_id ?? "",
                             status: (r.status as "draft" | "published") || "draft",
                             cover_image_path: r.cover_image_path ?? "",
+                            published_at: r.published_at,
                           });
                           setPostOpen(true);
                         }}

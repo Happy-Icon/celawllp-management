@@ -32,15 +32,17 @@ describe("detectAllowedDocumentFile", () => {
       ),
     ).toEqual({ mimeType: "image/webp", extension: "webp" });
 
-    expect(
-      detectAllowedDocumentFile(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14]), "affidavit.docx"),
-    ).toEqual({
+    const docxFixture = new Uint8Array([
+      0x50, 0x4b, 0x03, 0x04, 0x14, 0x00,
+      ...new TextEncoder().encode("[Content_Types].xml word/document.xml"),
+    ]);
+    expect(detectAllowedDocumentFile(docxFixture, "affidavit.docx")).toEqual({
       mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       extension: "docx",
     });
   });
 
-  it("rejects empty files, spoofed extensions, unknown types, and oversized payloads", () => {
+  it("rejects empty files, spoofed extensions, macro/plain ZIPs as DOCX, unknown types, and oversized payloads", () => {
     expect(detectAllowedDocumentFile(new Uint8Array(), "empty.pdf")).toBeNull();
     expect(
       detectAllowedDocumentFile(new Uint8Array([0x4d, 0x5a, 0x90, 0x00]), "malware.pdf"),
@@ -50,6 +52,21 @@ describe("detectAllowedDocumentFile", () => {
     ).toBeNull();
     expect(
       detectAllowedDocumentFile(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "archive.zip"),
+    ).toBeNull();
+    expect(
+      detectAllowedDocumentFile(
+        new Uint8Array([0x50, 0x4b, 0x03, 0x04, ...new TextEncoder().encode("payload.exe")]),
+        "disguised.docx",
+      ),
+    ).toBeNull();
+    expect(
+      detectAllowedDocumentFile(
+        new Uint8Array([
+          0x50, 0x4b, 0x03, 0x04,
+          ...new TextEncoder().encode("[Content_Types].xml word/document.xml word/vbaProject.bin"),
+        ]),
+        "macro.docx",
+      ),
     ).toBeNull();
     expect(
       detectAllowedDocumentFile(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]), "too-big.pdf", 4),

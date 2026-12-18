@@ -5,12 +5,41 @@ import { requireManagementStagingAuth } from "@/integrations/supabase/auth-middl
 import type { JsonObject } from "@/lib/correction-diff";
 import {
   listWorkspaceAuditEventsV2 as dbListWorkspaceAuditEventsV2,
+  readWorkspaceIdentity,
   recordAuthAuditEvent,
   recordFileAccess,
   type AuditEventsV2Response,
 } from "@/server/management-db.server";
+import { resolveWorkspaceIdentity } from "@/lib/workspace-identity";
 import { verifiedActor } from "@/server/modules/workspace-actor";
 import { hashAuditIdentifier } from "@/server/pii-crypto.server";
+
+const FAILED_AUTH_WINDOW_MS = 5 * 60 * 1000;
+const FAILED_AUTH_MAX_ATTEMPTS = 10;
+const failedAuthAttempts = new Map<string, number[]>();
+
+function isFailedAuthRateLimited(key: string): boolean {
+  const now = Date.now();
+  const cutoff = now - FAILED_AUTH_WINDOW_MS;
+  const recent = (failedAuthAttempts.get(key) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= FAILED_AUTH_MAX_ATTEMPTS) {
+    failedAuthAttempts.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  if (failedAuthAttempts.size > 2000) {
+    for (const [entryKey, timestamps] of failedAuthAttempts.entries()) {
+      if (timestamps.every((ts) => ts <= cutoff)) {
+        failedAuthAttempts.delete(entryKey);
+      }
+    }
+    if (failedAuthAttempts.size > 2000) {
+      failedAuthAttempts.clear();
+    }
+  }
+  failedAuthAttempts.set(key, recent);
+  return false;
+}
 
 const failedAuthSchema = z
   .object({
@@ -44,8 +73,11 @@ const auditV2QuerySchema = z
 function extractRequestMeta(): { ipHash: string | null; userAgent: string | null } {
   try {
     const req = getRequest();
-    const forwarded = req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip");
-    const ip = forwarded?.split(",")[0]?.trim() || null;
+    const ipHeader =
+      req.headers.get("cf-connecting-ip") ??
+      req.headers.get("x-real-ip") ??
+      req.headers.get("x-forwarded-for");
+    const ip = ipHeader?.split(",")[0]?.trim() || null;
     const ua = req.headers.get("user-agent")?.slice(0, 300) || null;
     return {
       ipHash: ip ? hashAuditIdentifier(ip) : null,
@@ -61,6 +93,9 @@ export const logFailedAuthAttempt = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ logged: boolean }> => {
     try {
       const { ipHash, userAgent } = extractRequestMeta();
+      if (isFailedAuthRateLimited(ipHash ?? "unknown")) {
+        return { logged: false };
+      }
       const targetEmailHash = data.email ? hashAuditIdentifier(data.email) : null;
       const details: JsonObject = {
         stage: data.stage,
@@ -85,6 +120,14 @@ export const logIdleSessionExpiry = createServerFn({ method: "POST" })
   .handler(async ({ context }): Promise<{ logged: boolean }> => {
     try {
       const actor = verifiedActor(context);
+      const identity = resolveWorkspaceIdentity(
+        actor.actorId,
+        await readWorkspaceIdentity(actor.actorId),
+        { aal: actor.assuranceLevel, iat: actor.issuedAt },
+      );
+      if (!identity) {
+        return { logged: false };
+      }
       const { ipHash, userAgent } = extractRequestMeta();
       await recordAuthAuditEvent({
         eventType: "session_idle_expired",
@@ -126,14 +169,26 @@ export const listWorkspaceAuditEventsV2 = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => auditV2QuerySchema.parse(input))
   .handler(async ({ data, context }): Promise<AuditEventsV2Response> => {
     const actor = verifiedActor(context);
-    return dbListWorkspaceAuditEventsV2(actor, {
-      channel: data?.channel ?? null,
-      action: data?.action ?? null,
-      actorFilter: data?.actorFilter ?? null,
-      matterId: data?.matterId ?? null,
-      fromTs: data?.fromTs ?? null,
-      toTs: data?.toTs ?? null,
-      limit: data?.limit ?? 50,
-      offset: data?.offset ?? 0,
-    });
+    try {
+      return await dbListWorkspaceAuditEventsV2(actor, {
+        channel: data?.channel ?? null,
+        action: data?.action ?? null,
+        actorFilter: data?.actorFilter ?? null,
+        matterId: data?.matterId ?? null,
+        fromTs: data?.fromTs ?? null,
+        toTs: data?.toTs ?? null,
+        limit: data?.limit ?? 50,
+        offset: data?.offset ?? 0,
+      });
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code === "42501") {
+        throw new Error("Only administrators can inspect unified audit logs.");
+      }
+      console.error(
+        "[auth-audit:listWorkspaceAuditEventsV2] failed:",
+        error instanceof Error ? error.name : "UnknownError",
+      );
+      throw new Error("Audit logs are currently unavailable.");
+    }
   });

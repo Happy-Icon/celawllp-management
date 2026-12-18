@@ -36,6 +36,23 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function safeHttpsUrl(raw?: string | null, allowedHosts?: string[]): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    const isLocalDev = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocalDev && !allowedHosts)) {
+      return null;
+    }
+    if (allowedHosts && !allowedHosts.includes(parsed.hostname.toLowerCase())) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function formatEatDate(dateStr: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -140,7 +157,9 @@ function renderEmail(p: EmailPayload): { subject: string; html: string; text: st
   const time = p.preferredTime ?? "";
   const ref = p.bookingReference ?? "CONSULTATION";
   const role = p.recipientRole === "advocate" ? "advocate" : "client";
-  const portalUrl = p.portalUrl || "https://app.celawllp.com/consultations";
+  const portalUrl =
+    safeHttpsUrl(p.portalUrl) ?? "https://app.celawllp.com/consultations";
+  const safeMeetUrl = safeHttpsUrl(p.meetUrl, ["meet.google.com"]);
 
   if (
     p.template === "consultation-confirmed" ||
@@ -207,10 +226,10 @@ function renderEmail(p: EmailPayload): { subject: string; html: string; text: st
     }
 
     const meetBlock =
-      p.meetUrl && p.template !== "consultation-cancelled"
+      safeMeetUrl && p.template !== "consultation-cancelled"
         ? `<div style="margin:20px 0;padding:16px;background-color:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;">
             <p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#1e3a8a;">Video Consultation (Google Meet)</p>
-            <a href="${escapeHtml(p.meetUrl)}" style="display:inline-block;padding:10px 18px;background-color:#0f1b2d;color:#ffffff;font-size:13px;font-weight:600;text-decoration:none;border-radius:6px;">Join Google Meet</a>
+            <a href="${escapeHtml(safeMeetUrl)}" style="display:inline-block;padding:10px 18px;background-color:#0f1b2d;color:#ffffff;font-size:13px;font-weight:600;text-decoration:none;border-radius:6px;">Join Google Meet</a>
           </div>`
         : "";
 
@@ -257,7 +276,7 @@ function renderEmail(p: EmailPayload): { subject: string; html: string; text: st
         `Practice Area: ${area}`,
         `Date & Time: ${formattedDate} at ${time} (EAT)`,
         p.advocateName ? `Assigned Advocate: ${p.advocateName}` : "",
-        p.meetUrl && p.template !== "consultation-cancelled" ? `Google Meet: ${p.meetUrl}` : "",
+        safeMeetUrl && p.template !== "consultation-cancelled" ? `Google Meet: ${safeMeetUrl}` : "",
         role === "advocate" && p.notes ? `Notes: ${p.notes}` : "",
       ]
         .filter(Boolean)
@@ -281,6 +300,11 @@ function renderEmail(p: EmailPayload): { subject: string; html: string; text: st
     };
   }
 
+  const safeActionLink = safeHttpsUrl(p.actionLink);
+  if (!safeActionLink) {
+    throw new Error("Invalid activation link URL.");
+  }
+
   return {
     subject: "Lawyer Application Approved — C & E Law LLP",
     html: emailLayout({
@@ -291,10 +315,10 @@ function renderEmail(p: EmailPayload): { subject: string; html: string; text: st
       subtitle: "Activate your firm portal account",
       bodyHtml: `<p>Dear ${escapeHtml(p.applicationName ?? "Applicant")},</p>
         <p>Your application has been approved. Use the secure activation link below to open your firm account.</p>
-        <p><a href="${escapeHtml(p.actionLink ?? "#")}" style="display:inline-block;padding:10px 18px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:6px;border-bottom:2px solid #c8a45c;">Activate Account</a></p>
+        <p><a href="${escapeHtml(safeActionLink)}" style="display:inline-block;padding:10px 18px;background:#0f1b2d;color:#ffffff;text-decoration:none;border-radius:6px;border-bottom:2px solid #c8a45c;">Activate Account</a></p>
         <p>If you did not request access, contact the firm directly.</p>`,
     }),
-    text: `Your lawyer application has been approved. Activate your account: ${p.actionLink ?? ""}`,
+    text: `Your lawyer application has been approved. Activate your account: ${safeActionLink}`,
   };
 }
 

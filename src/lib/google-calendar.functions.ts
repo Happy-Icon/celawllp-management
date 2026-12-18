@@ -4,6 +4,30 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { addMinutesIso, parseNairobiDateTime } from "@/lib/google-calendar-utils";
 import { GOOGLE_CALENDAR_SYNC_ENABLED } from "@/lib/google-calendar-config";
 
+function resolveTrustedAppOrigin(): string {
+  const raw = process.env["MANAGEMENT_APP_URL"]?.trim() || "https://app.celawllp.com";
+  return new URL(raw).origin;
+}
+
+function assertAllowedRedirectUri(redirectUri: string): void {
+  const parsed = new URL(redirectUri);
+  const trustedOrigin = resolveTrustedAppOrigin();
+  const isLocalDev =
+    process.env["NODE_ENV"] !== "production" &&
+    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+  if ((parsed.origin !== trustedOrigin && !isLocalDev) || parsed.pathname !== "/google-calendar-callback") {
+    throw new Error("Invalid Google Calendar redirect URI.");
+  }
+}
+
+function sanitizeReturnTo(returnTo?: string): string {
+  if (!returnTo) return "/settings";
+  if (!returnTo.startsWith("/") || returnTo.startsWith("//") || returnTo.includes("://")) {
+    throw new Error("Invalid return path.");
+  }
+  return returnTo;
+}
+
 const startAuthSchema = z.object({
   redirectUri: z.string().url().max(500),
   returnTo: z.string().startsWith("/").max(200).optional(),
@@ -102,10 +126,8 @@ export const startGoogleCalendarAuth = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     if (!GOOGLE_CALENDAR_SYNC_ENABLED)
       throw new Error("Google Calendar sync is disabled pending firm approval.");
-    const { data: isMember } = await context.supabase.rpc("is_firm_member", {
-      _user_id: context.userId,
-    });
-    if (!isMember) throw new Error("Unauthorized");
+    assertAllowedRedirectUri(data.redirectUri);
+    const safeReturnTo = sanitizeReturnTo(data.returnTo);
 
     const { buildGoogleAuthUrl, generateOAuthState } = await import("@/lib/google-calendar.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -123,10 +145,10 @@ export const startGoogleCalendarAuth = createServerFn({ method: "POST" })
       state,
       user_id: context.userId,
       redirect_uri: data.redirectUri,
-      return_to: data.returnTo ?? "/settings",
+      return_to: safeReturnTo,
       expires_at: expiresAt,
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error("Could not initialize Google Calendar authorization.");
 
     const authUrl = buildGoogleAuthUrl({
       state,
@@ -143,10 +165,6 @@ export const completeGoogleCalendarAuth = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     if (!GOOGLE_CALENDAR_SYNC_ENABLED)
       throw new Error("Google Calendar sync is disabled pending firm approval.");
-    const { data: isMember } = await context.supabase.rpc("is_firm_member", {
-      _user_id: context.userId,
-    });
-    if (!isMember) throw new Error("Unauthorized");
 
     const {
       backfillUpcomingEventsForUser,
@@ -159,9 +177,10 @@ export const completeGoogleCalendarAuth = createServerFn({ method: "POST" })
 
     const { data: stateRow, error: stateErr } = await supabaseAdmin
       .from("google_oauth_states")
-      .select("*")
+      .delete()
       .eq("state", data.state)
       .eq("user_id", context.userId)
+      .select("*")
       .maybeSingle();
 
     if (stateErr || !stateRow) {
@@ -169,9 +188,6 @@ export const completeGoogleCalendarAuth = createServerFn({ method: "POST" })
         "OAuth session expired or invalid. Please click Connect Google Calendar again.",
       );
     }
-
-    // Consume state nonce immediately (one-time use)
-    await supabaseAdmin.from("google_oauth_states").delete().eq("state", data.state);
 
     if (new Date(stateRow.expires_at).getTime() < Date.now()) {
       throw new Error("OAuth authorization timed out. Please try connecting again.");
@@ -219,9 +235,9 @@ export const completeGoogleCalendarAuth = createServerFn({ method: "POST" })
       },
       { onConflict: "user_id" },
     );
-    if (upsertErr) throw new Error(upsertErr.message);
+    if (upsertErr) throw new Error("Could not save Google Calendar connection.");
 
-    const appOrigin = data.appOrigin ?? new URL(stateRow.redirect_uri).origin;
+    const appOrigin = resolveTrustedAppOrigin();
     const synced = await backfillUpcomingEventsForUser(context.userId, appOrigin);
 
     return {
@@ -270,21 +286,17 @@ export const disconnectGoogleCalendar = createServerFn({ method: "POST" })
 export const syncMyGoogleCalendar = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => syncNowSchema.parse(input ?? {}))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ context }) => {
     if (!GOOGLE_CALENDAR_SYNC_ENABLED) {
       return { synced: { courtAttendances: 0, consultations: 0, reminders: 0 }, disabled: true };
     }
-    const { data: isMember } = await context.supabase.rpc("is_firm_member", {
-      _user_id: context.userId,
-    });
-    if (!isMember) throw new Error("Unauthorized");
 
     const { backfillUpcomingEventsForUser, getActiveConnectionForUser } =
       await import("@/lib/google-calendar.server");
     const conn = await getActiveConnectionForUser(context.userId);
     if (!conn) throw new Error("Google Calendar is not connected.");
 
-    const synced = await backfillUpcomingEventsForUser(context.userId, data.appOrigin);
+    const synced = await backfillUpcomingEventsForUser(context.userId, resolveTrustedAppOrigin());
     return { synced };
   });
 
@@ -299,31 +311,50 @@ export const syncCalendarEntity = createServerFn({ method: "POST" })
     if (!GOOGLE_CALENDAR_SYNC_ENABLED) {
       return { synced: false, meetUrl: null, skippedReason: "calendar_sync_disabled" };
     }
-    const { data: isMember } = await context.supabase.rpc("is_firm_member", {
-      _user_id: context.userId,
-    });
-    if (!isMember) throw new Error("Unauthorized");
 
+    const { data: isAdmin } = await context.supabase.rpc("has_role", {
+      _user_id: context.userId,
+      _role: "admin",
+    });
+
+    if (!isAdmin) {
+      const table =
+        data.entityType === "court_attendance"
+          ? "court_attendances"
+          : data.entityType === "consultation"
+            ? "consultations"
+            : "reminder_schedules";
+      const { data: accessible, error: accessErr } = await context.supabase
+        .from(table)
+        .select("id")
+        .eq("id", data.entityId)
+        .maybeSingle();
+      if (accessErr || !accessible) {
+        throw new Error("Unauthorized");
+      }
+    }
+
+    const appOrigin = resolveTrustedAppOrigin();
     const { syncConsultationToGoogle, syncCourtAttendanceToGoogle, syncReminderToGoogle } =
       await import("@/lib/google-calendar.server");
 
     try {
       if (data.entityType === "court_attendance") {
-        return await syncCourtAttendanceToGoogle(data.entityId, data.appOrigin);
+        return await syncCourtAttendanceToGoogle(data.entityId, appOrigin);
       }
       if (data.entityType === "consultation") {
         return await syncConsultationToGoogle(data.entityId, {
           includeClientInvite: data.includeClientInvite,
-          appOrigin: data.appOrigin,
+          appOrigin,
         });
       }
-      return await syncReminderToGoogle(data.entityId, data.appOrigin);
+      return await syncReminderToGoogle(data.entityId, appOrigin);
     } catch (err) {
       console.error("[syncCalendarEntity] failed:", data.entityType, data.entityId, err);
       return {
         synced: false,
         meetUrl: null,
-        skippedReason: err instanceof Error ? err.message : "sync_failed",
+        skippedReason: "sync_failed",
       };
     }
   });
@@ -338,10 +369,15 @@ export const checkAdvocateCalendarConflict = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     if (!GOOGLE_CALENDAR_SYNC_ENABLED)
       return { connected: false, hasConflict: false, conflicts: [] };
-    const { data: isMember } = await context.supabase.rpc("is_firm_member", {
-      _user_id: context.userId,
-    });
-    if (!isMember) throw new Error("Unauthorized");
+
+    const isSelf = data.advocateId === context.userId;
+    if (!isSelf) {
+      const { data: isAdmin } = await context.supabase.rpc("has_role", {
+        _user_id: context.userId,
+        _role: "admin",
+      });
+      if (!isAdmin) throw new Error("Unauthorized");
+    }
 
     let startIso = data.startIso;
     if (!startIso && data.dateStr && data.timeStr) {
@@ -359,6 +395,7 @@ export const checkAdvocateCalendarConflict = createServerFn({ method: "POST" })
         advocateId: data.advocateId,
         startIso,
         endIso,
+        includePrimary: isSelf,
       });
     } catch (err) {
       console.error("[checkAdvocateCalendarConflict] failed:", err);

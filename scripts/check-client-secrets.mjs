@@ -24,10 +24,11 @@ if (scanRoots.length === 0) {
 }
 
 const textExtensions = new Set([".js", ".mjs", ".cjs", ".html", ".css", ".json", ".map"]);
-const privilegedKeyPattern = /sb_secret_[A-Za-z0-9_-]{8,}|re_[A-Za-z0-9_-]{20,}/g;
+const privilegedKeyPattern =
+  /sb_secret_[A-Za-z0-9_-]{8,}|re_[A-Za-z0-9_-]{20,}|GOCSPX-[A-Za-z0-9_-]{16,}/g;
 const serviceRoleJwtPattern = /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
 const serverSecretNamePattern =
-  /\b(?:SUPABASE_SERVICE_ROLE_KEY|INTERNAL_EMAIL_SECRET|INTERNAL_CRON_SECRET|RESEND_API_KEY|MANAGEMENT_DATABASE_URL|GOOGLE_CLIENT_SECRET|GOOGLE_TOKEN_ENCRYPTION_KEY|PII_ENCRYPTION_KEY)\b/g;
+  /\b(?:SUPABASE_SERVICE_ROLE_KEY|INTERNAL_EMAIL_SECRET|INTERNAL_CRON_SECRET|RESEND_API_KEY|MANAGEMENT_DATABASE_URL|MANAGEMENT_BACKUP_DATABASE_URL|MANAGEMENT_DATABASE_CA_CERT|BACKUP_ENCRYPTION_KEY|TURNSTILE_SECRET_KEY|GOOGLE_CLIENT_SECRET|GOOGLE_TOKEN_ENCRYPTION_KEY|PII_ENCRYPTION_KEY|CALENDAR_FEED_ENCRYPTION_KEY)\b/g;
 const findings = [];
 let scannedFiles = 0;
 

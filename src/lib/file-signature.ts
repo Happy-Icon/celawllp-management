@@ -31,6 +31,36 @@ function isWebp(bytes: Uint8Array): boolean {
   );
 }
 
+function containsAsciiMarker(bytes: Uint8Array, marker: string, caseInsensitive = false): boolean {
+  const target = new TextEncoder().encode(caseInsensitive ? marker.toLowerCase() : marker);
+  if (target.length === 0 || bytes.byteLength < target.length) return false;
+  const limit = bytes.byteLength - target.length;
+  for (let i = 0; i <= limit; i += 1) {
+    let match = true;
+    for (let j = 0; j < target.length; j += 1) {
+      let byte = bytes[i + j]!;
+      if (caseInsensitive && byte >= 65 && byte <= 90) {
+        byte += 32;
+      }
+      if (byte !== target[j]) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+function isSafeDocxArchive(bytes: Uint8Array): boolean {
+  if (!hasPrefix(bytes, [0x50, 0x4b, 0x03, 0x04])) return false;
+  return (
+    containsAsciiMarker(bytes, "[Content_Types].xml") &&
+    containsAsciiMarker(bytes, "word/document.xml") &&
+    !containsAsciiMarker(bytes, "vbaProject.bin", true)
+  );
+}
+
 export function detectAllowedDocumentFile(
   bytes: Uint8Array,
   fileName: string,
@@ -54,7 +84,7 @@ export function detectAllowedDocumentFile(
     detectedMime = "image/jpeg";
   } else if (isWebp(bytes)) {
     detectedMime = "image/webp";
-  } else if (hasPrefix(bytes, [0x50, 0x4b, 0x03, 0x04])) {
+  } else if (isSafeDocxArchive(bytes)) {
     detectedMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   }
 

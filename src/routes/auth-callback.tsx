@@ -57,7 +57,11 @@ function AuthCallbackPage() {
         const { data } = await supabase.auth.getSession();
         if (!cancelled) {
           if (data.session) {
-            navigate({ to: "/dashboard", replace: true });
+            const targetRoute =
+              import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true"
+                ? "/workspace"
+                : "/dashboard";
+            navigate({ to: targetRoute, replace: true });
           } else {
             setError(
               "This invitation link may have expired or already been used. You can sign in directly with a one-time email code.",

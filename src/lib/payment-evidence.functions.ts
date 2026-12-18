@@ -8,7 +8,7 @@ const methodSchema = z.enum(PAYMENT_METHODS.map((m) => m.value) as [string, ...s
 const evidencePathSchema = z
   .string()
   .regex(
-    /^payments\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/evidence\.(jpg|png|webp|pdf)$/,
+    /^payments\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/evidence\.(jpg|png|webp|pdf)$/,
   );
 
 /**
@@ -31,11 +31,14 @@ export const uploadPaymentEvidence = createServerFn({ method: "POST" })
     }
     return input;
   })
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const method = methodSchema.parse(data.get("method"));
     const fileEntry = data.get("file");
     if (!(fileEntry instanceof File)) {
       throw new Error("A payment evidence file is required.");
+    }
+    if (fileEntry.size < 1 || fileEntry.size > EVIDENCE_MAX_BYTES) {
+      throw new Error("Use a JPG, PNG or WebP image, or a PDF, of 5 MB or smaller.");
     }
 
     const bytes = new Uint8Array(await fileEntry.arrayBuffer());
@@ -47,7 +50,7 @@ export const uploadPaymentEvidence = createServerFn({ method: "POST" })
       throw new Error("M-Pesa evidence must be an image (JPG, PNG or WebP).");
     }
 
-    const storagePath = `payments/${crypto.randomUUID()}/evidence.${detected.extension}`;
+    const storagePath = `payments/${context.userId}/${crypto.randomUUID()}/evidence.${detected.extension}`;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.storage
       .from("documents")
@@ -60,12 +63,23 @@ export const uploadPaymentEvidence = createServerFn({ method: "POST" })
 /**
  * Best-effort cleanup of an uploaded evidence file whose payment insert
  * subsequently failed, so orphaned screenshots don't accumulate. Refuses to
- * remove a file that is already referenced by a recorded payment.
+ * remove a file that is already referenced by a recorded payment or owned by
+ * another user.
  */
 export const removePaymentEvidence = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ path: evidencePathSchema }).strict().parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    const parts = data.path.split("/");
+    const uploaderId = parts.length === 4 ? parts[1] : null;
+    if (uploaderId !== context.userId) {
+      const { data: isAdmin } = await context.supabase.rpc("has_role", {
+        _user_id: context.userId,
+        _role: "admin",
+      });
+      if (!isAdmin) return { removed: false };
+    }
+
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: referenced, error: lookupError } = await supabaseAdmin
       .from("payments")

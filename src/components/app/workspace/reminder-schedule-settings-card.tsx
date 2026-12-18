@@ -64,12 +64,14 @@ function arraysEqual(a: number[], b: number[]): boolean {
 export function ReminderScheduleSettingsCard({
   settings,
   isLoading,
+  defaultExpanded = false,
 }: {
   settings: ReminderScheduleSettings | undefined;
   isLoading: boolean;
+  defaultExpanded?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [draftDays, setDraftDays] = useState<number[]>(settings?.lead_days ?? [15, 7, 3]);
   const [draftTime, setDraftTime] = useState(settings?.send_time_eat ?? "08:00");
   const [draftFallback, setDraftFallback] = useState(settings?.fallback_urgent_enabled ?? true);

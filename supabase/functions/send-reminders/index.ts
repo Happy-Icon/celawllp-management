@@ -41,7 +41,8 @@ function escapeHtml(value: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function emailLayout(heading: string, bodyHtml: string): string {
@@ -268,22 +269,28 @@ Deno.serve(async (req) => {
           html: emailLayout(rendered.heading, rendered.bodyHtml),
           throwIfMissingKey: true,
         });
-        await supabase.rpc("record_email_reminder_result", {
+        const { error: recordErr } = await supabase.rpc("record_email_reminder_result", {
           _reminder_id: rem.id,
           _success: true,
           _provider_message_id: sent.id,
           _error_message: null,
         });
+        if (recordErr) {
+          console.error("[send-reminders] record_email_reminder_result failed:", rem.id, recordErr.message);
+        }
         summary.workspaceRemindersSent++;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unknown delivery error";
         console.error("[send-reminders] workspace reminder failed:", rem.id, message);
-        await supabase.rpc("record_email_reminder_result", {
+        const { error: recordErr } = await supabase.rpc("record_email_reminder_result", {
           _reminder_id: rem.id,
           _success: false,
           _provider_message_id: null,
           _error_message: message,
         });
+        if (recordErr) {
+          console.error("[send-reminders] record_email_reminder_result failed:", rem.id, recordErr.message);
+        }
         summary.workspaceRemindersFailed++;
         summary.errors++;
       }
@@ -332,7 +339,9 @@ Deno.serve(async (req) => {
   const maxDiaryIso = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();
   const { data: reminders } = await supabase
     .from("reminder_schedules")
-    .select("id, title, details, due_at, assignee:profiles!reminder_schedules_assigned_to_fkey(email, full_name)")
+    .select(
+      "id, title, details, due_at, assignee:profiles!reminder_schedules_assigned_to_fkey(email, full_name, is_active, account_status)",
+    )
     .eq("status", "pending")
     .is("reminder_sent_at", null)
     .gte("due_at", now.toISOString())
@@ -340,6 +349,9 @@ Deno.serve(async (req) => {
 
   for (const r of reminders ?? []) {
     const assignee = Array.isArray(r.assignee) ? r.assignee[0] : r.assignee;
+    if (assignee && (!assignee.is_active || assignee.account_status !== "active")) {
+      continue;
+    }
     const recipient = assignee?.email || Deno.env.get("FIRM_NOTIFICATION_EMAIL") || "info@celawllp.com";
     try {
       const res = await sendResendEmail({

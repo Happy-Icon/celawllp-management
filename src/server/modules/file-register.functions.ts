@@ -345,13 +345,11 @@ export const uploadMatterDocument = createServerFn({ method: "POST" })
       throw new Error("A file attachment is required.");
     }
 
-    const bytes = new Uint8Array(await fileEntry.arrayBuffer());
     const maxBytes =
       category === "financial_evidence" ? FINANCIAL_EVIDENCE_MAX_BYTES : DOCUMENT_MAX_BYTES;
-    const detected = detectAllowedDocumentFile(bytes, fileEntry.name, maxBytes);
-    if (!detected) {
+    if (fileEntry.size < 1 || fileEntry.size > maxBytes) {
       throw new Error(
-        "File type or size is not allowed. Upload a valid PDF, PNG, JPG, WebP, or DOCX file.",
+        `File must be between 1 byte and ${Math.round(maxBytes / (1024 * 1024))} MB.`,
       );
     }
 
@@ -359,13 +357,22 @@ export const uploadMatterDocument = createServerFn({ method: "POST" })
       .trim()
       .replace(/[\r\n]+/g, " ")
       .slice(0, 255);
-    const documentId = crypto.randomUUID();
-    const prefix = category === "financial_evidence" ? "payments" : "matters";
-    const storagePath = `${prefix}/${matterId}/${documentId}.${detected.extension}`;
 
     return safely(async () => {
       const db = await import("@/server/management-db.server");
       await db.authorizeMatterDocumentUpload(actor, matterId, category);
+
+      const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+      const detected = detectAllowedDocumentFile(bytes, fileEntry.name, maxBytes);
+      if (!detected) {
+        throw new Error(
+          "File type or size is not allowed. Upload a valid PDF, PNG, JPG, WebP, or DOCX file.",
+        );
+      }
+
+      const documentId = crypto.randomUUID();
+      const prefix = category === "financial_evidence" ? "payments" : "matters";
+      const storagePath = `${prefix}/${matterId}/${documentId}.${detected.extension}`;
 
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const uploadRes = await supabaseAdmin.storage
@@ -404,21 +411,20 @@ export const downloadMatterDocument = createServerFn({ method: "POST" })
       const db = await import("@/server/management-db.server");
       const authorized = await db.authorizeMatterDocumentRead(actor, data.documentId);
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const downloadRes = await supabaseAdmin.storage
+      const signedRes = await supabaseAdmin.storage
         .from("documents")
-        .download(authorized.storage_path);
-      if (downloadRes.error || !downloadRes.data) {
+        .createSignedUrl(authorized.storage_path, 60, { download: authorized.name });
+      if (signedRes.error || !signedRes.data?.signedUrl) {
         throw new Error("Private file download failed.");
       }
 
-      const contentBase64 = Buffer.from(await downloadRes.data.arrayBuffer()).toString("base64");
       return {
         id: authorized.id,
         matterId: authorized.matter_id,
         fileName: authorized.name,
         mimeType: authorized.mime_type || "application/octet-stream",
         sizeBytes: authorized.size_bytes ?? 0,
-        contentBase64,
+        signedUrl: signedRes.data.signedUrl,
       };
     }, "downloadMatterDocument");
   });

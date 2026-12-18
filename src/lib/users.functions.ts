@@ -30,6 +30,11 @@ const reviewApplicationSchema = z.object({
   decision: z.enum(["approved", "rejected"]),
 });
 
+const accountStatusSchema = z.object({
+  userId: z.string().uuid(),
+  accountStatus: z.enum(["active", "suspended"]),
+});
+
 function managementAuthCallbackUrl(): string {
   const configuredUrl = process.env["MANAGEMENT_APP_URL"];
   if (!configuredUrl)
@@ -185,7 +190,10 @@ export const inviteFirmUser = createServerFn({ method: "POST" })
       .select("id", { count: "exact", head: true })
       .eq("is_active", true)
       .eq("account_status", "active");
-    if (countErr) throw new Error(countErr.message);
+    if (countErr) {
+      console.error("[users.functions] count active seats failed:", countErr.message);
+      throw new Error("Could not verify active user seat limit.");
+    }
 
     if ((count ?? 0) >= maxActiveUsers) {
       throw new Error(
@@ -200,7 +208,10 @@ export const inviteFirmUser = createServerFn({ method: "POST" })
       },
       redirectTo: managementAuthCallbackUrl(),
     });
-    if (error) throw new Error(error.message);
+    if (error || !res.user) {
+      console.error("[users.functions] inviteUserByEmail failed:", error?.message ?? "UnknownError");
+      throw new Error("Could not send the invitation email. Check if this user already exists.");
+    }
 
     const id = res.user.id;
     const { error: roleErr } = await context.supabase.rpc("set_user_role", {
@@ -218,6 +229,53 @@ export const inviteFirmUser = createServerFn({ method: "POST" })
     return { id };
   });
 
+/** Admin-only: updates account status (active/suspended) and revokes Auth sessions & external calendar tokens on suspension. */
+export const updateFirmUserAccountStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => accountStatusSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin } = await context.supabase.rpc("has_role", {
+      _user_id: context.userId,
+      _role: "admin",
+    });
+    if (!isAdmin) {
+      throw new Error("Only administrators with verified MFA can change account status.");
+    }
+    if (data.userId === context.userId && data.accountStatus !== "active") {
+      throw new Error("You cannot suspend your own account.");
+    }
+
+    const { error: rpcErr } = await context.supabase.rpc("set_user_account_status", {
+      _target_user_id: data.userId,
+      _account_status: data.accountStatus,
+    });
+    if (rpcErr) {
+      console.error("[users.functions] set_user_account_status failed:", rpcErr.message);
+      throw new Error("Could not update account status.");
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    if (data.accountStatus === "suspended") {
+      await Promise.allSettled([
+        supabaseAdmin.auth.admin.updateUserById(data.userId, { ban_duration: "876000h" }),
+        supabaseAdmin.from("google_calendar_connections").delete().eq("user_id", data.userId),
+        supabaseAdmin.from("google_calendar_events").delete().eq("user_id", data.userId),
+        (supabaseAdmin as unknown as {
+          from: (table: string) => { delete: () => { eq: (col: string, val: string) => Promise<unknown> } };
+        })
+          .from("calendar_feed_tokens")
+          .delete()
+          .eq("user_id", data.userId),
+      ]);
+    } else {
+      await supabaseAdmin.auth.admin
+        .updateUserById(data.userId, { ban_duration: "none" })
+        .catch((err) => console.error("[users.functions] unban failed:", err));
+    }
+
+    return { ok: true, accountStatus: data.accountStatus };
+  });
+
 /** Admin-only: re-sends the invitation email for an invited user who hasn't signed in yet. */
 export const resendFirmInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -230,10 +288,32 @@ export const resendFirmInvite = createServerFn({ method: "POST" })
     if (!isAdmin) throw new Error("Only administrators can resend invitations.");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existingProfile, error: profileErr } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .eq("email", data.email)
+      .maybeSingle();
+    if (profileErr || !existingProfile) {
+      throw new Error("No invited user account exists for this email address.");
+    }
+
+    const { data: existingAuth, error: authLookupErr } = await supabaseAdmin.auth.admin.getUserById(
+      existingProfile.id,
+    );
+    if (authLookupErr || !existingAuth.user) {
+      throw new Error("No invited user account exists for this email address.");
+    }
+    if (existingAuth.user.email_confirmed_at) {
+      throw new Error("This user has already confirmed their account and can sign in with email OTP.");
+    }
+
     const { error } = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, {
       redirectTo: managementAuthCallbackUrl(),
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      console.error("[users.functions] resendFirmInvite failed:", error.message);
+      throw new Error("Could not resend the invitation email.");
+    }
     return { ok: true };
   });
 
@@ -249,7 +329,10 @@ export const listFirmUserStatuses = createServerFn({ method: "GET" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin.auth.admin.listUsers({ perPage: 200 });
-    if (error) throw new Error(error.message);
+    if (error) {
+      console.error("[users.functions] listFirmUserStatuses failed:", error.message);
+      throw new Error("Could not load user statuses.");
+    }
 
     const map: Record<string, { lastSignInAt: string | null; emailConfirmedAt: string | null }> =
       {};

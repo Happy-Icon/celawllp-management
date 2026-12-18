@@ -147,18 +147,21 @@ function PracticeWorkflowsCard() {
     "land" | "litigation" | "family" | "immigration" | "compliance" | "advisory"
   >("advisory");
   const [catCourtGoing, setCatCourtGoing] = useState(false);
+  const [catEnabled, setCatEnabled] = useState(true);
   const [catOrder, setCatOrder] = useState("20");
 
   const [selectedCat, setSelectedCat] = useState("civil_litigation");
   const [stageCode, setStageCode] = useState("");
   const [stageLabel, setStageLabel] = useState("");
   const [stageOrder, setStageOrder] = useState("20");
+  const [stageEnabled, setStageEnabled] = useState(true);
 
   const [purposeGroup, setPurposeGroup] = useState<
     "civil_litigation" | "criminal_litigation" | "conveyancing" | "general"
   >("civil_litigation");
   const [purposeLabel, setPurposeLabel] = useState("");
   const [purposeOrder, setPurposeOrder] = useState("20");
+  const [purposeEnabled, setPurposeEnabled] = useState(true);
 
   const categoriesQuery = useQuery({
     queryKey: ["workspace-matter-categories"],
@@ -184,6 +187,7 @@ function PracticeWorkflowsCard() {
       setCatPrefix("");
       setCatOrder("20");
       setCatCourtGoing(false);
+      setCatEnabled(true);
       toast.success("Practice category saved.");
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -196,6 +200,7 @@ function PracticeWorkflowsCard() {
       setStageCode("");
       setStageLabel("");
       setStageOrder("20");
+      setStageEnabled(true);
       toast.success("Stage template updated.");
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -207,6 +212,7 @@ function PracticeWorkflowsCard() {
       await qc.invalidateQueries({ queryKey: ["workspace-payment-purposes", purposeGroup] });
       setPurposeLabel("");
       setPurposeOrder("20");
+      setPurposeEnabled(true);
       toast.success("Payment purpose category saved.");
     },
     onError: (e) => toast.error(errMsg(e)),
@@ -257,6 +263,7 @@ function PracticeWorkflowsCard() {
                         setCatPrefix(cat.file_prefix);
                         setCatBaseType(cat.base_matter_type as typeof catBaseType);
                         setCatCourtGoing(cat.is_court_going);
+                        setCatEnabled(cat.is_enabled);
                         setCatOrder(String(cat.display_order));
                       }}
                       className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${
@@ -299,7 +306,7 @@ function PracticeWorkflowsCard() {
                       filePrefix: catPrefix.toUpperCase(),
                       baseMatterType: catBaseType,
                       isCourtGoing: catCourtGoing,
-                      isEnabled: true,
+                      isEnabled: catEnabled,
                       displayOrder: Number(catOrder) || 20,
                     },
                   });
@@ -319,6 +326,7 @@ function PracticeWorkflowsCard() {
                         setCatLabel("");
                         setCatPrefix("");
                         setCatCourtGoing(false);
+                        setCatEnabled(true);
                         setCatOrder("20");
                       }}
                     >
@@ -385,6 +393,14 @@ function PracticeWorkflowsCard() {
                   />
                   Court-going category (allows external court case no.)
                 </label>
+                <label className="flex items-center gap-2 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={catEnabled}
+                    onChange={(e) => setCatEnabled(e.target.checked)}
+                  />
+                  Enabled for new matters
+                </label>
                 <Button
                   type="submit"
                   size="sm"
@@ -424,6 +440,7 @@ function PracticeWorkflowsCard() {
                         setStageCode(st.stage_code);
                         setStageLabel(st.label);
                         setStageOrder(String(st.display_order));
+                        setStageEnabled(st.is_enabled);
                       }}
                       className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${
                         stageCode === st.stage_code
@@ -459,7 +476,7 @@ function PracticeWorkflowsCard() {
                       stageCode,
                       displayOrder: Number(stageOrder) || 20,
                       label: stageLabel,
-                      isEnabled: true,
+                      isEnabled: stageEnabled,
                     },
                   });
                 }}
@@ -477,6 +494,7 @@ function PracticeWorkflowsCard() {
                         setStageCode("");
                         setStageLabel("");
                         setStageOrder("20");
+                        setStageEnabled(true);
                       }}
                     >
                       <Plus className="h-3 w-3" /> New
@@ -508,6 +526,14 @@ function PracticeWorkflowsCard() {
                     placeholder="Order (e.g. 19)"
                   />
                 </Field>
+                <label className="flex items-center gap-2 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={stageEnabled}
+                    onChange={(e) => setStageEnabled(e.target.checked)}
+                  />
+                  Stage enabled
+                </label>
                 <Button type="submit" size="sm" className="w-full" loading={saveStageMut.isPending}>
                   {saveStageMut.isPending ? "Saving…" : "Save Stage Step"}
                 </Button>
@@ -540,6 +566,7 @@ function PracticeWorkflowsCard() {
                       onClick={() => {
                         setPurposeLabel(p.label);
                         setPurposeOrder(String(p.display_order));
+                        setPurposeEnabled(p.is_enabled);
                       }}
                       className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40 ${
                         purposeLabel === p.label ? "border-primary bg-primary/5" : "bg-background"
@@ -566,7 +593,7 @@ function PracticeWorkflowsCard() {
                     data: {
                       practiceGroup: purposeGroup,
                       label: purposeLabel,
-                      isEnabled: true,
+                      isEnabled: purposeEnabled,
                       displayOrder: Number(purposeOrder) || 20,
                     },
                   });
@@ -584,6 +611,7 @@ function PracticeWorkflowsCard() {
                       onClick={() => {
                         setPurposeLabel("");
                         setPurposeOrder("20");
+                        setPurposeEnabled(true);
                       }}
                     >
                       <Plus className="h-3 w-3" /> New
@@ -607,6 +635,14 @@ function PracticeWorkflowsCard() {
                     placeholder="Display order"
                   />
                 </Field>
+                <label className="flex items-center gap-2 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={purposeEnabled}
+                    onChange={(e) => setPurposeEnabled(e.target.checked)}
+                  />
+                  Purpose enabled
+                </label>
                 <Button
                   type="submit"
                   size="sm"

@@ -17,6 +17,7 @@ interface FeedTokenRow {
 export interface CalendarFeedStatus {
   enabled: boolean;
   feedToken: string | null;
+  needsRotation?: boolean;
   createdAt: string | null;
   rotatedAt: string | null;
   lastAccessedAt: string | null;
@@ -24,10 +25,9 @@ export interface CalendarFeedStatus {
 
 function getFeedEncryptionSecret(): string {
   const secret =
+    process.env["CALENDAR_FEED_ENCRYPTION_KEY"]?.trim() ||
     process.env["PII_ENCRYPTION_KEY"]?.trim() ||
-    process.env["GOOGLE_TOKEN_ENCRYPTION_KEY"]?.trim() ||
-    process.env["INTERNAL_CRON_SECRET"]?.trim() ||
-    process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
+    process.env["GOOGLE_TOKEN_ENCRYPTION_KEY"]?.trim();
   if (!secret) {
     throw new Error("Calendar feed encryption key is not configured on this server.");
   }
@@ -68,8 +68,9 @@ export async function getCalendarFeedStatusForUser(userId: string): Promise<Cale
   }
 
   return {
-    enabled: Boolean(decryptedToken),
+    enabled: true,
     feedToken: decryptedToken,
+    needsRotation: !decryptedToken,
     createdAt: row.created_at,
     rotatedAt: row.rotated_at,
     lastAccessedAt: row.last_accessed_at,
@@ -136,30 +137,42 @@ export async function buildCalendarFeedIcsForUser(
     timeZone: NAIROBI_TIMEZONE,
   }).format(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
-  const [rolesRes, attRes, consRes] = await Promise.all([
-    supabaseAdmin.from("user_roles").select("role").eq("user_id", userId),
-    supabaseAdmin
-      .from("court_attendances")
-      .select(
-        "id, matter_id, scheduled_at, court, venue, purpose, status, outcome, notes, attending_advocate, reminder_lead_hours, matters(id, matter_number, title, responsible_advocate, clients(full_name))",
-      )
-      .gte("scheduled_at", since30d)
-      .neq("status", "cancelled")
-      .order("scheduled_at", { ascending: true })
-      .limit(250),
-    supabaseAdmin
-      .from("consultations")
-      .select(
-        "id, client_name, client_phone, practice_area, preferred_date, preferred_time, status, notes, google_meet_url, assigned_advocate",
-      )
-      .gte("preferred_date", todayNairobi)
-      .in("status", ["confirmed", "rescheduled", "completed"])
-      .order("preferred_date", { ascending: true })
-      .limit(150),
-  ]);
-
+  const rolesRes = await supabaseAdmin.from("user_roles").select("role").eq("user_id", userId);
   const userRoles = (rolesRes.data ?? []).map((r) => String(r.role));
   const isAdmin = userRoles.includes("admin");
+
+  let attQuery = supabaseAdmin
+    .from("court_attendances")
+    .select(
+      "id, matter_id, scheduled_at, court, venue, purpose, status, outcome, notes, attending_advocate, reminder_lead_hours, matters(id, matter_number, title, responsible_advocate, clients(full_name))",
+    )
+    .gte("scheduled_at", since30d)
+    .neq("status", "cancelled")
+    .order("scheduled_at", { ascending: true });
+
+  let consQuery = supabaseAdmin
+    .from("consultations")
+    .select(
+      "id, client_name, client_phone, practice_area, preferred_date, preferred_time, status, notes, google_meet_url, assigned_advocate",
+    )
+    .gte("preferred_date", todayNairobi)
+    .in("status", ["confirmed", "rescheduled", "completed"])
+    .order("preferred_date", { ascending: true });
+
+  if (!isAdmin) {
+    const { data: ownedMatters } = await supabaseAdmin
+      .from("matters")
+      .select("id")
+      .eq("responsible_advocate", userId);
+    const ownedMatterIds = (ownedMatters ?? []).map((m) => m.id).filter(Boolean);
+    attQuery =
+      ownedMatterIds.length > 0
+        ? attQuery.or(`attending_advocate.eq.${userId},matter_id.in.(${ownedMatterIds.join(",")})`)
+        : attQuery.eq("attending_advocate", userId);
+    consQuery = consQuery.eq("assigned_advocate", userId);
+  }
+
+  const [attRes, consRes] = await Promise.all([attQuery.limit(250), consQuery.limit(150)]);
 
   const events: IcsEventInput[] = [];
 

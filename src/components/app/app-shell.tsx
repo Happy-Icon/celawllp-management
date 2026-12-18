@@ -20,6 +20,8 @@ import {
   Settings,
   LogOut,
   Scale,
+  ChevronDown,
+  UserCheck,
 } from "lucide-react";
 import {
   Sidebar,
@@ -50,6 +52,14 @@ import {
 } from "@/components/ui/dialog";
 import { AdminMfaGate } from "@/components/app/admin-mfa-gate";
 import { NotificationBell } from "@/components/app/notification-bell";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { InfinityLoop } from "@/components/ui/infinity-loop";
 import type { WorkspaceCategoryFilter, WorkspaceTab } from "@/lib/workspace-navigation";
 import { logIdleSessionExpiry } from "@/server/modules/auth-audit.functions";
@@ -105,26 +115,18 @@ function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavG
   if (isAdmin) {
     return [
       {
-        groupLabel: "Overview & Practice",
+        groupLabel: "Practice",
         items: [
           { label: "Dashboard", tab: "dashboard", icon: LayoutDashboard },
           { label: "Clients", tab: "clients", icon: Users },
-          { label: "All Legal Files", tab: "files", icon: FolderOpen },
-          {
-            label: "Civil & Criminal Litigation",
-            tab: "files",
-            category: "litigation",
-            icon: Gavel,
-          },
-          { label: "Conveyancing", tab: "files", category: "conveyancing", icon: Landmark },
-          { label: "Other Practice Areas", tab: "files", category: "other", icon: Briefcase },
+          { label: "Legal Files", tab: "files", icon: FolderOpen },
+          { label: "Consultations", to: "/consultations", icon: CalendarCheck2 },
+          { label: "Court Diary", tab: "diary", icon: CalendarDays },
         ],
       },
       {
         groupLabel: "Operations & Finance",
         items: [
-          { label: "Consultations", to: "/consultations", icon: CalendarCheck2 },
-          { label: "Court Diary", tab: "diary", icon: CalendarDays },
           { label: "Reminders & Delivery", tab: "reminders", icon: BellRing },
           { label: "Finance & Statements", tab: "finance", icon: Receipt },
           { label: "PDF Reports", tab: "reports", icon: FileBarChart },
@@ -141,25 +143,17 @@ function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavG
           { label: "Dashboard", tab: "dashboard", icon: LayoutDashboard },
           { label: "My Clients", tab: "clients", icon: Users },
           { label: "My Legal Files", tab: "files", icon: FolderOpen },
-          {
-            label: "Civil & Criminal Litigation",
-            tab: "files",
-            category: "litigation",
-            icon: Gavel,
-          },
-          { label: "Conveyancing", tab: "files", category: "conveyancing", icon: Landmark },
-          { label: "Other Practice Areas", tab: "files", category: "other", icon: Briefcase },
+          { label: "My Consultations", to: "/consultations", icon: CalendarCheck2 },
+          { label: "My Court Diary", tab: "diary", icon: CalendarDays },
         ],
       },
       {
         groupLabel: "Court & Finance",
         items: [
-          { label: "My Consultations", to: "/consultations", icon: CalendarCheck2 },
-          { label: "My Court Diary", tab: "diary", icon: CalendarDays },
           { label: "Court Reminders", tab: "reminders", icon: BellRing },
           { label: "Finance & Statements", tab: "finance", icon: Receipt },
           { label: "PDF Reports", tab: "reports", icon: FileBarChart },
-          { label: "Secretary Invitations", tab: "approvals", icon: ClipboardCheck },
+          { label: "Approvals & Invitations", tab: "approvals", icon: ClipboardCheck },
         ],
       },
     ];
@@ -179,24 +173,58 @@ function getMediatedNavGroups(isAdmin: boolean, isLawyer: boolean): MediatedNavG
   ];
 }
 
-function isMediatedItemActive(
+const WORKSPACE_TAB_BREADCRUMBS: Record<string, string> = {
+  dashboard: "Dashboard",
+  clients: "Clients",
+  files: "Legal Files",
+  diary: "Court Diary",
+  finance: "Finance & Statements",
+  reminders: "Reminders & Delivery",
+  reports: "PDF Reports",
+  approvals: "Approvals & Invitations",
+};
+
+const CATEGORY_BREADCRUMBS: Record<string, string> = {
+  litigation: "Litigation",
+  civil_litigation: "Civil Litigation",
+  criminal_litigation: "Criminal Litigation",
+  conveyancing: "Conveyancing",
+  other: "Other Practice Areas",
+};
+
+function getHeaderBreadcrumb(
   pathname: string,
   currentTab: string,
   currentCategory: string,
+): { section: string; detail?: string } {
+  if (pathname.startsWith("/workspace")) {
+    const tabLabel = WORKSPACE_TAB_BREADCRUMBS[currentTab] ?? "Dashboard";
+    const categoryLabel =
+      currentTab === "files" && currentCategory !== "all"
+        ? CATEGORY_BREADCRUMBS[currentCategory]
+        : undefined;
+    return {
+      section: "Workspace",
+      detail: categoryLabel ? `${tabLabel} — ${categoryLabel}` : tabLabel,
+    };
+  }
+  if (pathname.startsWith("/consultations")) return { section: "Practice", detail: "Consultations" };
+  if (pathname.startsWith("/users")) return { section: "Administration", detail: "User Management" };
+  if (pathname.startsWith("/website")) return { section: "Administration", detail: "Website CMS" };
+  if (pathname.startsWith("/audit-logs")) return { section: "Administration", detail: "Audit Logs" };
+  if (pathname.startsWith("/settings")) return { section: "Account", detail: "Settings & Security" };
+  return { section: "Practice Portal" };
+}
+
+function isMediatedItemActive(
+  pathname: string,
+  currentTab: string,
+  _currentCategory: string,
   item: MediatedNavItem,
 ): boolean {
   if (item.to === "/consultations") return pathname.startsWith("/consultations");
   if (pathname !== "/workspace" || currentTab !== item.tab) return false;
-  if (item.tab !== "files") return true;
-  if (!item.category) return currentCategory === "all";
-  if (item.category === "litigation") {
-    return (
-      currentCategory === "litigation" ||
-      currentCategory === "civil_litigation" ||
-      currentCategory === "criminal_litigation"
-    );
-  }
-  return currentCategory === item.category;
+  return true;
 }
 
 export function AppShell() {
@@ -223,6 +251,7 @@ export function AppShell() {
   const isAdmin = Boolean(me?.isAdmin);
   const isLawyer = !isAdmin && Boolean(me?.roles.includes("advocate"));
   const mediatedGroups = getMediatedNavGroups(isAdmin, isLawyer);
+  const breadcrumb = getHeaderBreadcrumb(pathname, currentWorkspaceTab, currentWorkspaceCategory);
 
   useEffect(() => {
     if (!signingOut && !isLoadingUser && !isFetchingUser && !userError && !me) {
@@ -290,8 +319,8 @@ export function AppShell() {
   }
 
   return (
-    <SidebarProvider defaultOpen={false}>
-      <Sidebar collapsible="icon" expandOnHover>
+    <SidebarProvider defaultOpen={true}>
+      <Sidebar collapsible="icon">
         <SidebarHeader>
           <div className="flex items-center gap-2 px-1 py-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
@@ -459,21 +488,62 @@ export function AppShell() {
       <SidebarInset>
         <header className="no-print sticky top-0 z-10 flex h-14 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur">
           <SidebarTrigger />
-          <div className="ml-auto flex items-center gap-3 text-sm">
+          <div className="flex min-w-0 items-center gap-1.5 text-sm">
+            <span className="truncate text-muted-foreground">{breadcrumb.section}</span>
+            {breadcrumb.detail && (
+              <>
+                <span className="text-muted-foreground/60">/</span>
+                <span className="truncate font-medium text-foreground">{breadcrumb.detail}</span>
+              </>
+            )}
+          </div>
+          <div className="ml-auto flex items-center gap-2 text-sm">
             {mediatedWorkspace && me?.profile?.account_status === "active" && me.roles.length > 0 && (
               <NotificationBell />
             )}
-            <div className="hidden text-right sm:block">
-              <p className="font-medium leading-tight">
-                {me?.profile?.full_name || me?.user.email}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {formatWorkspaceRoles(me?.roles ?? [])}
-              </p>
-            </div>
-            <Button variant="ghost" size="sm" onClick={signOut} className="sm:hidden">
-              <LogOut className="h-4 w-4" />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 gap-2 px-2.5 text-left"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <UserCheck className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="hidden leading-tight sm:block">
+                    <span className="block max-w-[160px] truncate text-xs font-medium text-foreground">
+                      {me?.profile?.full_name || me?.user.email}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {formatWorkspaceRoles(me?.roles ?? [])}
+                    </span>
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="font-normal">
+                  <p className="truncate text-sm font-medium">
+                    {me?.profile?.full_name || me?.user.email}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {formatWorkspaceRoles(me?.roles ?? [])}
+                  </p>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => void navigate({ to: "/settings" })}>
+                  <Settings className="h-4 w-4" />
+                  Settings &amp; Security
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={signOut} className="text-destructive focus:text-destructive">
+                  <LogOut className="h-4 w-4" />
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8">

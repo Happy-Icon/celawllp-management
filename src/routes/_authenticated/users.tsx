@@ -9,6 +9,7 @@ import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
 import { DataTable } from "@/components/app/data-table";
 import { FormDialog, Field, selectClass } from "@/components/app/form-dialog";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { StatusBadge } from "@/components/app/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -18,6 +19,7 @@ import {
   listPendingLawyerApplications,
   resendFirmInvite,
   reviewLawyerApplication,
+  updateFirmUserAccountStatus,
 } from "@/lib/users.functions";
 import { COMPANY_EMAIL_DOMAIN, companyEmailSchema } from "@/lib/auth-rules";
 import { errMsg } from "@/lib/queries";
@@ -45,6 +47,7 @@ function UsersPage() {
   const fetchStatuses = useServerFn(listFirmUserStatuses);
   const fetchApplications = useServerFn(listPendingLawyerApplications);
   const reviewApplication = useServerFn(reviewLawyerApplication);
+  const updateAccountStatus = useServerFn(updateFirmUserAccountStatus);
 
   const q = useQuery({
     queryKey: ["users"],
@@ -156,11 +159,9 @@ function UsersPage() {
 
   const toggle = useMutation({
     mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
-      const { error } = await supabase.rpc("set_user_account_status", {
-        _target_user_id: id,
-        _account_status: active ? "active" : "suspended",
+      await updateAccountStatus({
+        data: { userId: id, accountStatus: active ? "active" : "suspended" },
       });
-      if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Account status updated");
@@ -281,7 +282,7 @@ function UsersPage() {
                       {application.email}
                       {application.phone ? ` · ${application.phone}` : ""}
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                       Submitted {new Date(application.submitted_at).toLocaleString()}
                     </p>
                   </div>
@@ -345,7 +346,7 @@ function UsersPage() {
               cell: (r) => (
                 <select
                   aria-label="Role"
-                  className="rounded-md border bg-transparent px-2 py-1 text-xs"
+                  className={`${selectClass} h-8 w-32 bg-card px-2.5 text-xs`}
                   value={r.role ?? ""}
                   disabled={r.id === me.user.id || setRole.isPending}
                   onChange={(e) => setRole.mutate({ id: r.id, role: e.target.value as Role })}
@@ -355,7 +356,6 @@ function UsersPage() {
                   </option>
                   <option value="admin">admin</option>
                   <option value="advocate">advocate</option>
-                  <option value="staff">staff (legacy, no protected access)</option>
                   <option value="secretary">secretary</option>
                 </select>
               ),
@@ -365,15 +365,15 @@ function UsersPage() {
               header: "Status",
               cell: (r) =>
                 r.account_status === "pending" ? (
-                  <span className="font-medium text-amber-600">Pending approval / activation</span>
+                  <StatusBadge status="pending" />
                 ) : r.account_status === "rejected" ? (
-                  <span className="text-muted-foreground">Application rejected</span>
+                  <StatusBadge status="rejected" />
                 ) : !r.is_active ? (
-                  <span className="text-muted-foreground">Suspended</span>
+                  <StatusBadge status="suspended" />
                 ) : r.invitePending ? (
-                  <span className="font-medium text-amber-600">Pending invite</span>
+                  <StatusBadge status="pending" />
                 ) : (
-                  <span className="font-medium text-emerald-700">Active</span>
+                  <StatusBadge status="active" />
                 ),
             },
             {

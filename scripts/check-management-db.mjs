@@ -1,10 +1,12 @@
 import postgres from "postgres";
 import {
-  assertManagementStagingSupabaseUrl,
+  assertManagementWorkspaceSupabaseUrl,
   parseManagementDatabaseUrl,
 } from "../src/lib/management-db-config.mjs";
 
 const configurationOnly = process.argv.includes("--config-only");
+const productionCutover =
+  process.argv.includes("--production") || process.env["MANAGEMENT_PRODUCTION_CUTOVER"] === "true";
 let sql;
 
 try {
@@ -14,14 +16,23 @@ try {
     throw new Error("Required server configuration is missing.");
   }
 
-  assertManagementStagingSupabaseUrl(supabaseUrl);
-  const validatedDatabaseUrl = parseManagementDatabaseUrl(databaseUrl);
+  assertManagementWorkspaceSupabaseUrl(supabaseUrl, { productionCutover });
+  const validatedDatabaseUrl = parseManagementDatabaseUrl(databaseUrl, { productionCutover });
+  const envLabel = productionCutover ? "Production" : "Staging";
+  const expectedLoginRole = productionCutover ? "management_prod_login" : "management_staging_login";
 
   if (configurationOnly) {
-    console.log("Staging URL shape passed; no database connection was opened.");
+    console.log(`${envLabel} URL shape passed; no database connection was opened.`);
   } else {
+    const customCaCert = process.env["MANAGEMENT_DATABASE_CA_CERT"]?.trim();
+    const sslOption = customCaCert
+      ? { ca: customCaCert.replace(/\\n/g, "\n"), rejectUnauthorized: true }
+      : validatedDatabaseUrl.sslMode === "require"
+        ? "require"
+        : "verify-full";
+
     sql = postgres(validatedDatabaseUrl.connectionString, {
-      ssl: "verify-full",
+      ssl: sslOption,
       connect_timeout: 5,
       idle_timeout: 5,
       max: 1,
@@ -69,7 +80,7 @@ try {
 
     if (
       !role ||
-      role.session_user !== "management_staging_login" ||
+      role.session_user !== expectedLoginRole ||
       role.current_user !== role.session_user ||
       role.is_superuser ||
       role.bypasses_rls ||
@@ -92,7 +103,7 @@ try {
     `;
     if (probe.length !== 0) throw new Error("The redacted probe returned unexpected rows.");
     console.log(
-      "Staging database target and restricted read-only role checks passed; no user records were read.",
+      `${envLabel} database target and restricted read-only role checks passed; no user records were read.`,
     );
   }
 } catch {

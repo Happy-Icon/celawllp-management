@@ -1,12 +1,35 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FilePenLine, Printer } from "lucide-react";
+import {
+  ArrowLeft,
+  Download,
+  FilePenLine,
+  FileUp,
+  PauseCircle,
+  Plus,
+  Printer,
+  ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { logWorkspaceFileAccess } from "@/server/modules/auth-audit.functions";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { LoadingState } from "@/components/app/states";
+import { Label } from "@/components/ui/label";
+import { FormDrawer } from "@/components/app/form-drawer";
+import { selectClass } from "@/components/app/form-dialog";
+import { ErrorState, LoadingState } from "@/components/app/states";
+import { StatusBadge } from "@/components/app/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   CorrectionRequestDialog,
@@ -86,8 +109,11 @@ export function MatterFinancePanel({
   const [reference, setReference] = useState("");
   const [evidenceDocumentId, setEvidenceDocumentId] = useState("");
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const evidenceInputRef = useRef<HTMLInputElement | null>(null);
   const [financeTab, setFinanceTab] = useState("statement");
-  const [recordMode, setRecordMode] = useState<"payment" | "fee">("payment");
+  const [postDrawerOpen, setPostDrawerOpen] = useState(false);
+  const [feeDrawerOpen, setFeeDrawerOpen] = useState(false);
+  const [pauseConfirmOpen, setPauseConfirmOpen] = useState(false);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   const [billCategory, setBillCategory] = useState("Legal fees");
@@ -161,6 +187,7 @@ export function MatterFinancePanel({
       setBillAmount("");
       setBillAttendanceId("");
       setBillRequestId(crypto.randomUUID());
+      setFeeDrawerOpen(false);
       toast.success("Agreed / billed fee item recorded.");
     },
     onError: (err) => {
@@ -187,6 +214,7 @@ export function MatterFinancePanel({
       setReference("");
       setEvidenceDocumentId("");
       setRequestId(crypto.randomUUID());
+      setPostDrawerOpen(false);
       toast.success("Financial entry recorded.");
     },
     onError: (err) => {
@@ -219,6 +247,7 @@ export function MatterFinancePanel({
         queryKey: ["workspace-financial-statement", matterId],
       });
       setPostingToggleReason("");
+      setPauseConfirmOpen(false);
       toast.success(enabled ? "Financial posting enabled." : "Financial posting disabled.");
     },
     onError: (err) => {
@@ -246,20 +275,13 @@ export function MatterFinancePanel({
   const evidenceDownloadMutation = useMutation({
     mutationFn: downloadMatterDocument,
     onSuccess: (file) => {
-      const binary = atob(file.contentBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: file.mimeType });
-      const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.href = url;
+      link.href = file.signedUrl;
       link.download = file.fileName;
+      link.rel = "noopener noreferrer";
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Could not download evidence document.");
@@ -281,8 +303,7 @@ export function MatterFinancePanel({
     });
   }
 
-  function submitPosting(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submitPosting() {
     const resolvedPurpose =
       purposeChoice === "__custom__" ? customPurpose.trim() : purposeChoice.trim();
     if (!resolvedPurpose) {
@@ -320,13 +341,9 @@ export function MatterFinancePanel({
     });
   }
 
-  // The evidence control below is a *select of already-uploaded documents*,
-  // which is a dead end when a file has none yet. Uploading here (same
-  // server function and category as the file-detail upload) attaches the
-  // screenshot to the matter and selects it in one step.
   const uploadEvidenceMutation = useMutation({
     mutationFn: async () => {
-      if (!evidenceFile) throw new Error("Choose a screenshot or receipt file first.");
+      if (!evidenceFile) throw new Error("Choose a payment receipt or confirmation file first.");
       const formData = new FormData();
       formData.set("matterId", matterId);
       formData.set("category", "financial_evidence");
@@ -339,7 +356,10 @@ export function MatterFinancePanel({
       });
       setEvidenceDocumentId(uploaded.id);
       setEvidenceFile(null);
-      toast.success("M-Pesa screenshot uploaded and selected as evidence.");
+      if (evidenceInputRef.current) {
+        evidenceInputRef.current.value = "";
+      }
+      toast.success("Payment evidence uploaded and attached.");
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Evidence upload failed.");
@@ -363,9 +383,10 @@ export function MatterFinancePanel({
 
   if (statementQuery.isError || !statementQuery.data) {
     return (
-      <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
-        Financial ledger could not be verified for this file.
-      </div>
+      <ErrorState
+        error={statementQuery.error ?? new Error("Financial ledger could not be verified for this file.")}
+        onRetry={() => void statementQuery.refetch()}
+      />
     );
   }
 
@@ -390,7 +411,7 @@ export function MatterFinancePanel({
     if (tx.method !== "cheque") return <span className="text-muted-foreground">Posted</span>;
     return (
       <div className="space-y-1.5">
-        <span className="capitalize">{tx.verification ?? "Pending clearance"}</span>
+        <StatusBadge status={tx.verification ?? "pending_verification"} />
         {canVerifyCheque && (
           <div>
             <Button
@@ -403,16 +424,18 @@ export function MatterFinancePanel({
                 setVerifyRequestId(crypto.randomUUID());
               }}
             >
-              Verify
+              Verify Cheque
             </Button>
           </div>
         )}
         {verifyTargetId === tx.id && (
-          <div className="mt-2 space-y-2 rounded border bg-background p-2">
+          <div className="mt-2 space-y-2 rounded-md border bg-muted/20 p-3">
+            <Label htmlFor={`verify-reason-${tx.id}`}>Clearance / rejection reason</Label>
             <Input
+              id={`verify-reason-${tx.id}`}
               value={verifyReason}
               onChange={(e) => setVerifyReason(e.target.value)}
-              placeholder="Clearance/rejection reason"
+              placeholder="Enter bank slip / clearance note"
             />
             <div className="flex gap-1.5">
               <Button
@@ -421,7 +444,7 @@ export function MatterFinancePanel({
                 disabled={verifyMutation.isPending || !verifyReason.trim()}
                 onClick={() => submitVerification(tx.id, "cleared")}
               >
-                Clear
+                Clear Cheque
               </Button>
               <Button
                 type="button"
@@ -440,19 +463,36 @@ export function MatterFinancePanel({
   };
 
   return (
-    <section className="space-y-4 rounded-lg border bg-card p-5">
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+    <section className="space-y-4 rounded-lg border bg-card p-5 shadow-card">
+      <div className="no-print flex flex-wrap items-start justify-between gap-3 border-b pb-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold">File Financial Ledger &amp; Statement</h3>
-            <Badge variant="outline">{statement.financial_status}</Badge>
+            <StatusBadge status={statement.financial_status} />
+            {!statement.posting_enabled && (
+              <StatusBadge status="paused" />
+            )}
           </div>
           <p className="text-xs text-muted-foreground">
-            Legal fees, client funds, and third-party disbursements are tracked separately from
-            legal status.
+            {statement.client_name} · <span className="tabular-nums">{statement.matter_number}</span> ·
+            Legal fees, client funds, and disbursements tracked independently of legal status.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setFeeDrawerOpen(true)}
+          >
+            <Plus className="h-4 w-4" /> Add Agreed Fee
+          </Button>
+          {statement.posting_enabled && (
+            <Button type="button" size="sm" onClick={() => setPostDrawerOpen(true)}>
+              <Plus className="h-4 w-4" /> Record Entry
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -460,7 +500,7 @@ export function MatterFinancePanel({
             disabled={exportPdfMutation.isPending}
             onClick={() => exportPdfMutation.mutate("payment_statement")}
           >
-            <Download className="h-4 w-4" /> Payment Statement PDF
+            <Download className="h-4 w-4" /> Statement PDF
           </Button>
           <Button
             type="button"
@@ -472,37 +512,106 @@ export function MatterFinancePanel({
             <Download className="h-4 w-4" /> Expense PDF
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={handlePrintStatement}>
-            <Printer className="h-4 w-4" /> Print File Statement
+            <Printer className="h-4 w-4" /> Print
           </Button>
         </div>
       </div>
 
       {statement.legacy_items_unreconciled && (
-        <div className="no-print rounded-md border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-900">
+        <div className="no-print rounded-md border border-warning/40 bg-warning/15 p-3 text-xs text-warning-foreground">
           Historical billing records prior to the separated ledger remain preserved in an
           unreconciled legacy view until approved reconciliation.
         </div>
       )}
 
-      <div className="no-print flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-md bg-muted/40 px-4 py-3 text-sm">
-        <span className="font-medium">{statement.client_name}</span>
-        <span className="text-muted-foreground">{statement.matter_number}</span>
-        <span className="ml-auto text-muted-foreground">
-          Outstanding{" "}
-          <span className="font-semibold tabular-nums text-[#9A7B2D]">
-            {formatKsh(agreementTotals.outstanding_balance)}
+      {!statement.posting_enabled && (
+        <div className="no-print space-y-3 rounded-md border border-warning/40 bg-warning/15 p-4 text-xs text-warning-foreground">
+          <p>
+            Financial posting is currently paused pending firm/accountant policy verification.
+          </p>
+          {isAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                maxLength={300}
+                className="max-w-sm bg-background text-foreground"
+                value={postingToggleReason}
+                onChange={(e) => setPostingToggleReason(e.target.value)}
+                placeholder="Accountant / Firm signoff reason (min 3 chars)"
+              />
+              <Button
+                type="button"
+                size="sm"
+                loading={togglePostingMutation.isPending}
+                disabled={postingToggleReason.trim().length < 3}
+                onClick={() =>
+                  togglePostingMutation.mutate({
+                    data: { enabled: true, reason: postingToggleReason.trim() },
+                  })
+                }
+              >
+                <ShieldCheck className="h-4 w-4" /> Enable Financial Posting
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="no-print space-y-2.5">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-md border bg-muted/20 p-3.5 text-sm">
+            <p className="text-xs text-muted-foreground">Total Billed / Agreed</p>
+            <p className="mt-1 text-lg font-semibold tabular-nums">
+              {formatKsh(agreementTotals.total_billed)}
+            </p>
+          </div>
+          <div className="rounded-md border bg-muted/20 p-3.5 text-sm">
+            <p className="text-xs text-muted-foreground">Payments Received</p>
+            <p className="mt-1 text-lg font-semibold text-success tabular-nums">
+              {formatKsh(agreementTotals.total_received)}
+            </p>
+          </div>
+          <div className="rounded-md border bg-muted/20 p-3.5 text-sm">
+            <p className="text-xs text-muted-foreground">Outstanding Balance</p>
+            <p className="mt-1 text-lg font-semibold text-accent-foreground tabular-nums">
+              {formatKsh(agreementTotals.outstanding_balance)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-md border bg-card px-3.5 py-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            Client Funds Held:{" "}
+            <strong className="text-foreground">{formatKsh(totals.client_funds_received)}</strong>
           </span>
-        </span>
+          <span className="tabular-nums">
+            Disbursements / Expenses:{" "}
+            <strong className="text-foreground">{formatKsh(totals.expenses)}</strong>
+          </span>
+          <span className="tabular-nums">
+            Pending Cheques:{" "}
+            <strong className="text-foreground">{formatKsh(totals.pending_cheque_amount)}</strong>
+          </span>
+          {isAdmin && statement.posting_enabled && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="ml-auto h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+              onClick={() => setPauseConfirmOpen(true)}
+            >
+              <PauseCircle className="h-3.5 w-3.5" /> Pause Posting
+            </Button>
+          )}
+        </div>
       </div>
 
       <Tabs value={financeTab} onValueChange={setFinanceTab} className="space-y-3">
         <TabsList className="no-print">
-          <TabsTrigger value="statement">Statement</TabsTrigger>
-          <TabsTrigger value="record">Record</TabsTrigger>
+          <TabsTrigger value="statement">Statement &amp; Ledger</TabsTrigger>
           <TabsTrigger value="verifications">
-            Verifications
+            Cheque Verifications
             {pendingCheques.length > 0 && (
-              <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-amber-900">
+              <span className="ml-1.5 rounded-full bg-warning/25 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-warning-foreground tabular-nums">
                 {pendingCheques.length}
               </span>
             )}
@@ -514,7 +623,7 @@ export function MatterFinancePanel({
             <div className="flex flex-wrap justify-between gap-4 border-b pb-3">
               <div>
                 <h4 className="text-lg font-semibold">{statement.firm_name}</h4>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   Per-File Financial Statement · {statement.matter_number}
                   {statement.external_case_number
                     ? ` · Court ${statement.external_case_number}`
@@ -529,71 +638,73 @@ export function MatterFinancePanel({
                   Payment Status:{" "}
                   <span className="font-semibold">{statement.financial_status}</span>
                 </p>
-                <p className="text-muted-foreground">
+                <p className="text-muted-foreground tabular-nums">
                   Generated {formatDateTime(statement.generated_at)}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 hidden gap-3 print:grid sm:grid-cols-4">
+              <div className="rounded-md border p-3 text-xs">
+                <p className="text-muted-foreground">Total Billed / Agreed</p>
+                <p className="mt-1 text-base font-semibold tabular-nums">
+                  {formatKsh(agreementTotals.total_billed)}
+                </p>
+              </div>
+              <div className="rounded-md border p-3 text-xs">
+                <p className="text-muted-foreground">Total Payments Received</p>
+                <p className="mt-1 text-base font-semibold tabular-nums">
+                  {formatKsh(agreementTotals.total_received)}
+                </p>
+              </div>
+              <div className="rounded-md border p-3 text-xs">
+                <p className="text-muted-foreground">Total Expenses &amp; Disbursements</p>
+                <p className="mt-1 text-base font-semibold tabular-nums">{formatKsh(totals.expenses)}</p>
+              </div>
+              <div className="rounded-md border p-3 text-xs">
+                <p className="text-muted-foreground">Outstanding Balance</p>
+                <p className="mt-1 text-base font-semibold tabular-nums">
+                  {formatKsh(agreementTotals.outstanding_balance)}
                 </p>
               </div>
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-md border p-3 text-xs">
-                <p className="text-muted-foreground">Total Billed / Agreed</p>
-                <p className="mt-1 text-base font-semibold">
-                  {formatKsh(agreementTotals.total_billed)}
-                </p>
-              </div>
-              <div className="rounded-md border p-3 text-xs">
-                <p className="text-muted-foreground">Total Payments Received</p>
-                <p className="mt-1 text-base font-semibold">
-                  {formatKsh(agreementTotals.total_received)}
-                </p>
-              </div>
-              <div className="rounded-md border p-3 text-xs">
-                <p className="text-muted-foreground">Total Expenses &amp; Disbursements</p>
-                <p className="mt-1 text-base font-semibold">{formatKsh(totals.expenses)}</p>
-              </div>
-              <div className="rounded-md border p-3 text-xs">
-                <p className="text-muted-foreground">Outstanding Balance</p>
-                <p className="mt-1 text-base font-semibold">
-                  {formatKsh(agreementTotals.outstanding_balance)}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-md border p-3 text-xs">
                 <p className="text-muted-foreground">Legal Fees</p>
-                <p className="mt-1 font-semibold">
+                <p className="mt-1 font-semibold tabular-nums">
                   Billed: {formatKsh(agreementTotals.legal_fees_billed)}
                 </p>
-                <p className="text-muted-foreground">
+                <p className="text-muted-foreground tabular-nums">
                   Received: {formatKsh(totals.legal_fees_received)} · Expenses:{" "}
                   {formatKsh(totals.legal_fee_expenses)}
                 </p>
               </div>
               <div className="rounded-md border p-3 text-xs">
                 <p className="text-muted-foreground">Client Funds</p>
-                <p className="mt-1 font-semibold">
+                <p className="mt-1 font-semibold tabular-nums">
                   Billed: {formatKsh(agreementTotals.client_funds_billed)}
                 </p>
-                <p className="text-muted-foreground">
+                <p className="text-muted-foreground tabular-nums">
                   Received: {formatKsh(totals.client_funds_received)} · Expenses:{" "}
                   {formatKsh(totals.client_funds_expenses)}
                 </p>
               </div>
               <div className="rounded-md border p-3 text-xs">
                 <p className="text-muted-foreground">Third-Party Disbursements</p>
-                <p className="mt-1 font-semibold">
+                <p className="mt-1 font-semibold tabular-nums">
                   Billed: {formatKsh(agreementTotals.third_party_billed)}
                 </p>
-                <p className="text-muted-foreground">
+                <p className="text-muted-foreground tabular-nums">
                   Received: {formatKsh(totals.third_party_received)} · Expenses:{" "}
                   {formatKsh(totals.third_party_expenses)}
                 </p>
               </div>
               <div className="rounded-md border p-3 text-xs">
                 <p className="text-muted-foreground">Pending Cheque Clearance</p>
-                <p className="mt-1 font-semibold">{formatKsh(totals.pending_cheque_amount)}</p>
+                <p className="mt-1 font-semibold tabular-nums">
+                  {formatKsh(totals.pending_cheque_amount)}
+                </p>
                 <p className="text-muted-foreground">Status: {statement.financial_status}</p>
               </div>
             </div>
@@ -604,7 +715,7 @@ export function MatterFinancePanel({
                   <p className="font-semibold">Payment Method Breakdown</p>
                   <div className="mt-1.5 space-y-1">
                     {statement.method_breakdown.map((row) => (
-                      <div key={row.method} className="flex justify-between">
+                      <div key={row.method} className="flex justify-between gap-2 tabular-nums">
                         <span>{METHOD_LABELS[row.method as PaymentMethod] ?? row.method}</span>
                         <span>
                           In: {formatKsh(row.received)} · Out: {formatKsh(row.expenses)}
@@ -617,7 +728,7 @@ export function MatterFinancePanel({
                   <p className="font-semibold">Payment Purpose Breakdown</p>
                   <div className="mt-1.5 space-y-1">
                     {statement.purpose_breakdown.map((row) => (
-                      <div key={row.purpose} className="flex justify-between">
+                      <div key={row.purpose} className="flex justify-between gap-2 tabular-nums">
                         <span>{row.purpose}</span>
                         <span>
                           In: {formatKsh(row.received)} · Out: {formatKsh(row.expenses)}
@@ -634,24 +745,24 @@ export function MatterFinancePanel({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="p-2.5">Date</th>
-                      <th className="p-2.5">Agreed / Billed Item</th>
-                      <th className="p-2.5">Description</th>
-                      <th className="p-2.5">Bucket</th>
-                      <th className="p-2.5">Amount</th>
-                      <th className="no-print p-2.5">Correction</th>
+                      <th className="p-2.5 font-medium">Date</th>
+                      <th className="p-2.5 font-medium">Agreed / Billed Item</th>
+                      <th className="p-2.5 font-medium">Description</th>
+                      <th className="p-2.5 font-medium">Bucket</th>
+                      <th className="p-2.5 font-medium">Amount</th>
+                      <th className="no-print p-2.5 font-medium">Correction</th>
                     </tr>
                   </thead>
                   <tbody>
                     {statement.agreements.map((item) => (
                       <tr key={item.id} className="border-t">
-                        <td className="p-2.5 whitespace-nowrap">
+                        <td className="p-2.5 whitespace-nowrap tabular-nums">
                           {formatDateTime(item.recorded_at)}
                         </td>
                         <td className="p-2.5 font-medium">{item.category_label}</td>
                         <td className="p-2.5">{item.description}</td>
                         <td className="p-2.5">{FUND_CLASS_LABELS[item.fund_class]}</td>
-                        <td className="p-2.5 font-medium whitespace-nowrap">
+                        <td className="p-2.5 font-medium whitespace-nowrap tabular-nums">
                           {formatKsh(item.amount)}
                         </td>
                         <td className="no-print p-2.5">
@@ -700,21 +811,21 @@ export function MatterFinancePanel({
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="p-2.5">Date</th>
-                    <th className="p-2.5">Type</th>
-                    <th className="p-2.5">Purpose</th>
-                    <th className="p-2.5">Bucket</th>
-                    <th className="p-2.5">Method &amp; Reference</th>
-                    <th className="p-2.5">Amount</th>
-                    <th className="p-2.5">Recorded By</th>
-                    <th className="no-print p-2.5">Clearance</th>
+                    <th className="p-2.5 font-medium">Date</th>
+                    <th className="p-2.5 font-medium">Type</th>
+                    <th className="p-2.5 font-medium">Purpose</th>
+                    <th className="p-2.5 font-medium">Bucket</th>
+                    <th className="p-2.5 font-medium">Method &amp; Reference</th>
+                    <th className="p-2.5 font-medium">Amount</th>
+                    <th className="p-2.5 font-medium">Recorded By</th>
+                    <th className="no-print p-2.5 font-medium">Clearance</th>
                   </tr>
                 </thead>
                 <tbody>
                   {statement.transactions.map((tx) => {
                     return (
                       <tr key={tx.id} className="border-t align-top">
-                        <td className="p-2.5 whitespace-nowrap">
+                        <td className="p-2.5 whitespace-nowrap tabular-nums">
                           {tx.transaction_date
                             ? formatDate(tx.transaction_date)
                             : formatDateTime(tx.recorded_at)}
@@ -765,7 +876,7 @@ export function MatterFinancePanel({
                             </Button>
                           )}
                         </td>
-                        <td className="p-2.5 font-medium whitespace-nowrap">
+                        <td className="p-2.5 font-medium whitespace-nowrap tabular-nums">
                           {formatKsh(tx.amount)}
                         </td>
                         <td className="p-2.5">{tx.actor_name ?? "Firm member"}</td>
@@ -774,10 +885,10 @@ export function MatterFinancePanel({
                             {tx.method !== "cheque" ? (
                               <span className="text-muted-foreground">Posted</span>
                             ) : tx.verification ? (
-                              <span className="capitalize">{tx.verification}</span>
+                              <StatusBadge status={tx.verification} />
                             ) : (
                               <div className="space-y-1">
-                                <span className="text-amber-700">Pending clearance</span>
+                                <StatusBadge status="pending_verification" />
                                 {isAdmin && tx.actor_id !== currentUserId && (
                                   <div>
                                     <Button
@@ -852,478 +963,23 @@ export function MatterFinancePanel({
           </div>
         </TabsContent>
 
-        <TabsContent value="record" className="space-y-3">
-          <div className="no-print flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={recordMode === "payment" ? "default" : "outline"}
-              onClick={() => setRecordMode("payment")}
-            >
-              Payment / Expense
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={recordMode === "fee" ? "default" : "outline"}
-              onClick={() => setRecordMode("fee")}
-            >
-              Agreed Fee / Billed Item
-            </Button>
-          </div>
-          {recordMode === "fee" && (
-            <form
-              onSubmit={submitAgreement}
-              className="no-print grid gap-3 rounded-md border p-4 md:grid-cols-2"
-            >
-              <h4 className="text-sm font-semibold md:col-span-2">
-                Record Agreed Fee / Billed Item
-              </h4>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="fee-category"
-                  className="block text-xs font-medium text-muted-foreground"
-                >
-                  Fee purpose category
-                </label>
-                <select
-                  id="fee-category"
-                  aria-label="Fee purpose category"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                  value={billCategory}
-                  onChange={(e) => setBillCategory(e.target.value)}
-                >
-                  {(purposeOptions.length > 0
-                    ? purposeOptions
-                    : [{ id: "default", label: "Legal fees" }]
-                  ).map((item) => (
-                    <option key={item.id} value={item.label}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="fee-fund-class"
-                  className="block text-xs font-medium text-muted-foreground"
-                >
-                  Billing fund classification
-                </label>
-                <select
-                  id="fee-fund-class"
-                  aria-label="Billing fund classification"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                  value={billFundClass}
-                  onChange={(e) => setBillFundClass(e.target.value as FundClass)}
-                >
-                  {(Object.entries(FUND_CLASS_LABELS) as Array<[FundClass, string]>).map(
-                    ([val, label]) => (
-                      <option key={val} value={val}>
-                        {label}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="fee-description"
-                  className="block text-xs font-medium text-muted-foreground"
-                >
-                  Description
-                </label>
-                <Input
-                  id="fee-description"
-                  required
-                  maxLength={300}
-                  value={billDescription}
-                  onChange={(e) => setBillDescription(e.target.value)}
-                  placeholder="e.g., Agreed instruction fee"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="fee-amount"
-                  className="block text-xs font-medium text-muted-foreground"
-                >
-                  Agreed amount (KSh)
-                </label>
-                <Input
-                  id="fee-amount"
-                  required
-                  inputMode="decimal"
-                  value={billAmount}
-                  onChange={(e) => setBillAmount(e.target.value)}
-                  placeholder="e.g. 50000.00"
-                />
-              </div>
-              {matterFeeTasks.length > 0 && (
-                <select
-                  aria-label="Link court attendance fee task"
-                  className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-2"
-                  value={billAttendanceId}
-                  onChange={(e) => setBillAttendanceId(e.target.value)}
-                >
-                  <option value="">Optional: Link to scheduled court attendance task</option>
-                  {matterFeeTasks.map((task) => (
-                    <option key={task.attendance_id} value={task.attendance_id}>
-                      {task.purpose} · {formatDateTime(task.scheduled_at)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <div className="md:col-span-2">
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="outline"
-                  loading={agreementMutation.isPending}
-                >
-                  {agreementMutation.isPending ? "Saving…" : "Record Billed / Agreed Fee"}
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {recordMode === "payment" &&
-            (!statement.posting_enabled ? (
-              <div className="no-print space-y-3 rounded-md border bg-muted/40 p-4 text-xs text-muted-foreground">
-                <p>
-                  Financial posting is disabled pending firm and accountant approval of reference,
-                  evidence, cheque clearance, VAT, and reversal policies.
-                </p>
-                {isAdmin && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      maxLength={300}
-                      className="max-w-sm bg-background text-foreground"
-                      value={postingToggleReason}
-                      onChange={(e) => setPostingToggleReason(e.target.value)}
-                      placeholder="Accountant / Firm signoff reason (min 3 chars)"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      loading={togglePostingMutation.isPending}
-                      disabled={postingToggleReason.trim().length < 3}
-                      onClick={() =>
-                        togglePostingMutation.mutate({
-                          data: { enabled: true, reason: postingToggleReason.trim() },
-                        })
-                      }
-                    >
-                      Enable Financial Posting
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <form
-                onSubmit={submitPosting}
-                className="no-print grid gap-3 rounded-md border p-4 md:grid-cols-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
-                  <h4 className="text-sm font-semibold">Record Payment, Expense, or Refund</h4>
-                  {isAdmin && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={togglePostingMutation.isPending}
-                      onClick={() =>
-                        togglePostingMutation.mutate({
-                          data: {
-                            enabled: false,
-                            reason: "Paused by administrator for ledger review",
-                          },
-                        })
-                      }
-                    >
-                      Pause Posting
-                    </Button>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="fin-entry-kind"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    Entry kind
-                  </label>
-                  <select
-                    id="fin-entry-kind"
-                    aria-label="Entry kind"
-                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    value={entryKind}
-                    onChange={(e) => setEntryKind(e.target.value as EntryKind)}
-                  >
-                    <option value="receipt">Receipt (Payment received)</option>
-                    <option value="expense">Expense / Disbursement paid</option>
-                    <option value="refund">Refund (Client / Overpayment payout)</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="fin-fund-class"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    Fund source
-                  </label>
-                  <select
-                    id="fin-fund-class"
-                    aria-label="Fund source"
-                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    value={fundClass}
-                    onChange={(e) => setFundClass(e.target.value as FundClass)}
-                  >
-                    {(Object.entries(FUND_CLASS_LABELS) as Array<[FundClass, string]>).map(
-                      ([val, label]) => (
-                        <option key={val} value={val}>
-                          {label}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="fin-purpose"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    Payment / expense purpose
-                  </label>
-                  <select
-                    id="fin-purpose"
-                    required
-                    aria-label="Payment purpose"
-                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    value={purposeChoice}
-                    onChange={(e) => setPurposeChoice(e.target.value)}
-                  >
-                    <option value="">Select purpose *</option>
-                    {purposeOptions.map((item) => (
-                      <option key={item.id} value={item.label}>
-                        {item.label}
-                      </option>
-                    ))}
-                    <option value="__custom__">Other specified purpose (enter below)</option>
-                  </select>
-                </div>
-                {purposeChoice === "__custom__" && (
-                  <Input
-                    required
-                    maxLength={200}
-                    value={customPurpose}
-                    onChange={(e) => setCustomPurpose(e.target.value)}
-                    placeholder="Specify payment / expense purpose"
-                  />
-                )}
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="fin-amount"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    Amount (KSh)
-                  </label>
-                  <Input
-                    id="fin-amount"
-                    required
-                    inputMode="decimal"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="e.g. 10000.00"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="fin-date"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    Transaction date
-                  </label>
-                  <Input
-                    id="fin-date"
-                    type="date"
-                    aria-label="Transaction date"
-                    value={transactionDate}
-                    onChange={(e) => setTransactionDate(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="fin-method"
-                    className="block text-xs font-medium text-muted-foreground"
-                  >
-                    Payment method
-                  </label>
-                  <select
-                    id="fin-method"
-                    aria-label="Payment method"
-                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    value={method}
-                    onChange={(e) => setMethod(e.target.value as PaymentMethod)}
-                  >
-                    {(Object.entries(METHOD_LABELS) as Array<[PaymentMethod, string]>).map(
-                      ([val, label]) => (
-                        <option key={val} value={val}>
-                          {label}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </div>
-
-                {method === "mpesa" && (
-                  <>
-                    <Input
-                      required
-                      maxLength={80}
-                      value={transactionCode}
-                      onChange={(e) => setTransactionCode(e.target.value)}
-                      placeholder="M-Pesa transaction code (e.g. QAB12345)"
-                    />
-                    <Input
-                      required
-                      maxLength={200}
-                      value={payerName}
-                      onChange={(e) => setPayerName(e.target.value)}
-                      placeholder="Person who made the payment"
-                    />
-                  </>
-                )}
-
-                {method === "bank_transfer" && (
-                  <>
-                    <Input
-                      required
-                      maxLength={120}
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                      placeholder="Bank name"
-                    />
-                    <Input
-                      required
-                      maxLength={120}
-                      value={reference}
-                      onChange={(e) => setReference(e.target.value)}
-                      placeholder="Bank transaction reference number"
-                    />
-                    <Input
-                      required
-                      maxLength={200}
-                      value={payerName}
-                      onChange={(e) => setPayerName(e.target.value)}
-                      placeholder="Account or payer details"
-                    />
-                  </>
-                )}
-
-                {method === "cheque" && (
-                  <>
-                    <Input
-                      required
-                      maxLength={80}
-                      value={chequeNumber}
-                      onChange={(e) => setChequeNumber(e.target.value)}
-                      placeholder="Cheque number"
-                    />
-                    <Input
-                      required
-                      maxLength={120}
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                      placeholder="Issuing bank name"
-                    />
-                  </>
-                )}
-
-                {method === "other" && (
-                  <>
-                    <Input
-                      required
-                      maxLength={200}
-                      value={otherDescription}
-                      onChange={(e) => setOtherDescription(e.target.value)}
-                      placeholder="Payment method description"
-                    />
-                    <Input
-                      maxLength={120}
-                      value={reference}
-                      onChange={(e) => setReference(e.target.value)}
-                      placeholder="Reference number (where available)"
-                    />
-                  </>
-                )}
-
-                <div className="space-y-2">
-                  <select
-                    aria-label="Supporting receipt document"
-                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                    required={method === "mpesa"}
-                    value={evidenceDocumentId}
-                    onChange={(e) => setEvidenceDocumentId(e.target.value)}
-                  >
-                    <option value="">
-                      {method === "mpesa"
-                        ? "Select uploaded M-Pesa screenshot/receipt *"
-                        : "Supporting receipt (optional)"}
-                    </option>
-                    {documents.map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        {doc.name} ({doc.category})
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      type="file"
-                      aria-label="Upload M-Pesa screenshot or receipt"
-                      accept={
-                        method === "mpesa" ? ".png,.jpg,.jpeg,.webp" : ".pdf,.png,.jpg,.jpeg,.webp"
-                      }
-                      className="max-w-xs"
-                      onChange={(e) => {
-                        setEvidenceFile(e.target.files?.[0] ?? null);
-                        e.target.value = "";
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      loading={uploadEvidenceMutation.isPending}
-                      disabled={!evidenceFile}
-                      onClick={() => uploadEvidenceMutation.mutate()}
-                    >
-                      {uploadEvidenceMutation.isPending ? "Uploading…" : "Upload screenshot"}
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="md:col-span-2">
-                  <Button type="submit" loading={postMutation.isPending}>
-                    {postMutation.isPending ? "Recording…" : "Record Entry"}
-                  </Button>
-                </div>
-              </form>
-            ))}
-        </TabsContent>
-
         <TabsContent value="verifications" className="no-print space-y-3">
           {pendingCheques.length === 0 ? (
-            <div className="rounded-md border bg-muted/40 p-4 text-sm text-muted-foreground">
+            <div className="rounded-md border border-dashed bg-muted/20 p-6 text-center text-sm text-muted-foreground">
               No cheques are awaiting clearance. Cheques recorded on this file will appear here
-              until an admin clears or rejects them.
+              until an administrator clears or rejects them.
             </div>
           ) : (
             pendingCheques.map((tx) => (
               <div key={tx.id} className="rounded-md border p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="text-sm font-medium">{tx.purpose}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium">{tx.purpose}</p>
+                    <StatusBadge status="pending_verification" />
+                  </div>
                   <p className="text-sm font-semibold tabular-nums">{formatKsh(tx.amount)}</p>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                   {tx.transaction_date
                     ? formatDate(tx.transaction_date)
                     : formatDateTime(tx.recorded_at)}
@@ -1338,6 +994,407 @@ export function MatterFinancePanel({
           )}
         </TabsContent>
       </Tabs>
+
+      <FormDrawer
+        open={feeDrawerOpen}
+        onOpenChange={setFeeDrawerOpen}
+        title="Record Agreed Fee / Billed Item"
+        description={`${statement.matter_number} · ${statement.client_name}`}
+        submitLabel="Save Agreed Fee"
+        busy={agreementMutation.isPending}
+        onSubmit={() => {
+          agreementMutation.mutate({
+            data: {
+              matterId,
+              categoryLabel: billCategory,
+              description: billDescription,
+              fundClass: billFundClass,
+              amount: billAmount,
+              attendanceId: billAttendanceId || null,
+              requestId: billRequestId,
+            },
+          });
+        }}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="fee-category">Fee purpose category</Label>
+          <select
+            id="fee-category"
+            className={selectClass}
+            value={billCategory}
+            onChange={(e) => setBillCategory(e.target.value)}
+          >
+            {(purposeOptions.length > 0
+              ? purposeOptions
+              : [{ id: "default", label: "Legal fees" }]
+            ).map((item) => (
+              <option key={item.id} value={item.label}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fee-fund-class">Billing fund classification</Label>
+          <select
+            id="fee-fund-class"
+            className={selectClass}
+            value={billFundClass}
+            onChange={(e) => setBillFundClass(e.target.value as FundClass)}
+          >
+            {(Object.entries(FUND_CLASS_LABELS) as Array<[FundClass, string]>).map(
+              ([val, label]) => (
+                <option key={val} value={val}>
+                  {label}
+                </option>
+              ),
+            )}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fee-description">Description</Label>
+          <Input
+            id="fee-description"
+            required
+            maxLength={300}
+            value={billDescription}
+            onChange={(e) => setBillDescription(e.target.value)}
+            placeholder="e.g., Agreed instruction fee"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fee-amount">Agreed amount (KSh)</Label>
+          <Input
+            id="fee-amount"
+            required
+            inputMode="decimal"
+            value={billAmount}
+            onChange={(e) => setBillAmount(e.target.value)}
+            placeholder="e.g. 50000.00"
+          />
+        </div>
+        {matterFeeTasks.length > 0 && (
+          <div className="space-y-1.5">
+            <Label htmlFor="fee-attendance-task">Link court attendance task (optional)</Label>
+            <select
+              id="fee-attendance-task"
+              className={selectClass}
+              value={billAttendanceId}
+              onChange={(e) => setBillAttendanceId(e.target.value)}
+            >
+              <option value="">None</option>
+              {matterFeeTasks.map((task) => (
+                <option key={task.attendance_id} value={task.attendance_id}>
+                  {task.purpose} · {formatDateTime(task.scheduled_at)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </FormDrawer>
+
+      <FormDrawer
+        open={postDrawerOpen}
+        onOpenChange={setPostDrawerOpen}
+        title="Record Payment, Expense, or Refund"
+        description={`${statement.matter_number} · ${statement.client_name}`}
+        submitLabel="Record Entry"
+        busy={postMutation.isPending}
+        onSubmit={submitPosting}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="fin-entry-kind">Entry kind</Label>
+            <select
+              id="fin-entry-kind"
+              className={selectClass}
+              value={entryKind}
+              onChange={(e) => setEntryKind(e.target.value as EntryKind)}
+            >
+              <option value="receipt">Receipt (Payment received)</option>
+              <option value="expense">Expense / Disbursement paid</option>
+              <option value="refund">Refund (Client / Overpayment payout)</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="fin-fund-class">Fund source</Label>
+            <select
+              id="fin-fund-class"
+              className={selectClass}
+              value={fundClass}
+              onChange={(e) => setFundClass(e.target.value as FundClass)}
+            >
+              {(Object.entries(FUND_CLASS_LABELS) as Array<[FundClass, string]>).map(
+                ([val, label]) => (
+                  <option key={val} value={val}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </select>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fin-purpose">Payment / expense purpose</Label>
+          <select
+            id="fin-purpose"
+            required
+            className={selectClass}
+            value={purposeChoice}
+            onChange={(e) => setPurposeChoice(e.target.value)}
+          >
+            <option value="">Select purpose *</option>
+            {purposeOptions.map((item) => (
+              <option key={item.id} value={item.label}>
+                {item.label}
+              </option>
+            ))}
+            <option value="__custom__">Other specified purpose (enter below)</option>
+          </select>
+        </div>
+        {purposeChoice === "__custom__" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="fin-custom-purpose">Custom purpose</Label>
+            <Input
+              id="fin-custom-purpose"
+              required
+              maxLength={200}
+              value={customPurpose}
+              onChange={(e) => setCustomPurpose(e.target.value)}
+              placeholder="Specify payment / expense purpose"
+            />
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="fin-amount">Amount (KSh)</Label>
+            <Input
+              id="fin-amount"
+              required
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="e.g. 10000.00"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="fin-date">Transaction date</Label>
+            <Input
+              id="fin-date"
+              type="date"
+              value={transactionDate}
+              onChange={(e) => setTransactionDate(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fin-method">Payment method</Label>
+          <select
+            id="fin-method"
+            className={selectClass}
+            value={method}
+            onChange={(e) => setMethod(e.target.value as PaymentMethod)}
+          >
+            {(Object.entries(METHOD_LABELS) as Array<[PaymentMethod, string]>).map(
+              ([val, label]) => (
+                <option key={val} value={val}>
+                  {label}
+                </option>
+              ),
+            )}
+          </select>
+        </div>
+
+        {method === "mpesa" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-mpesa-code">M-Pesa transaction code</Label>
+              <Input
+                id="fin-mpesa-code"
+                required
+                maxLength={80}
+                value={transactionCode}
+                onChange={(e) => setTransactionCode(e.target.value)}
+                placeholder="e.g. QAB12345"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-mpesa-payer">Payer full name</Label>
+              <Input
+                id="fin-mpesa-payer"
+                required
+                maxLength={200}
+                value={payerName}
+                onChange={(e) => setPayerName(e.target.value)}
+                placeholder="Person who paid"
+              />
+            </div>
+          </div>
+        )}
+
+        {method === "bank_transfer" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-bank-name">Bank name</Label>
+              <Input
+                id="fin-bank-name"
+                required
+                maxLength={120}
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="Bank name"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-bank-ref">Transaction reference</Label>
+              <Input
+                id="fin-bank-ref"
+                required
+                maxLength={120}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                placeholder="RTGS / EFT ref"
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="fin-bank-payer">Account / payer details</Label>
+              <Input
+                id="fin-bank-payer"
+                required
+                maxLength={200}
+                value={payerName}
+                onChange={(e) => setPayerName(e.target.value)}
+                placeholder="Account or payer name"
+              />
+            </div>
+          </div>
+        )}
+
+        {method === "cheque" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-cheque-no">Cheque number</Label>
+              <Input
+                id="fin-cheque-no"
+                required
+                maxLength={80}
+                value={chequeNumber}
+                onChange={(e) => setChequeNumber(e.target.value)}
+                placeholder="Cheque number"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-cheque-bank">Issuing bank</Label>
+              <Input
+                id="fin-cheque-bank"
+                required
+                maxLength={120}
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="Issuing bank name"
+              />
+            </div>
+          </div>
+        )}
+
+        {method === "other" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-other-desc">Method description</Label>
+              <Input
+                id="fin-other-desc"
+                required
+                maxLength={200}
+                value={otherDescription}
+                onChange={(e) => setOtherDescription(e.target.value)}
+                placeholder="Describe payment method"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fin-other-ref">Reference (optional)</Label>
+              <Input
+                id="fin-other-ref"
+                maxLength={120}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                placeholder="Reference number"
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+          <Label htmlFor="fin-evidence-doc">
+            Payment Receipt / Bank Slip / M-Pesa Confirmation {method === "mpesa" ? "*" : "(optional)"}
+          </Label>
+          <select
+            id="fin-evidence-doc"
+            className={selectClass}
+            required={method === "mpesa"}
+            value={evidenceDocumentId}
+            onChange={(e) => setEvidenceDocumentId(e.target.value)}
+          >
+            <option value="">
+              {method === "mpesa"
+                ? "Select attached evidence document *"
+                : "Select supporting document (optional)"}
+            </option>
+            {documents.map((doc) => (
+              <option key={doc.id} value={doc.id}>
+                {doc.name} ({doc.category})
+              </option>
+            ))}
+          </select>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Input
+              ref={evidenceInputRef}
+              type="file"
+              aria-label="Upload payment evidence"
+              accept={method === "mpesa" ? ".png,.jpg,.jpeg,.webp" : ".pdf,.png,.jpg,.jpeg,.webp"}
+              className="max-w-xs bg-background"
+              onChange={(e) => setEvidenceFile(e.target.files?.[0] ?? null)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              loading={uploadEvidenceMutation.isPending}
+              disabled={!evidenceFile}
+              onClick={() => uploadEvidenceMutation.mutate()}
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              {uploadEvidenceMutation.isPending ? "Uploading…" : "Upload & Select"}
+            </Button>
+          </div>
+        </div>
+      </FormDrawer>
+
+      <AlertDialog open={pauseConfirmOpen} onOpenChange={setPauseConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Pause financial posting on this portal?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Pausing financial posting stops lawyers and administrators from recording new receipts,
+              expenses, or refunds until re-enabled by an administrator.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() =>
+                togglePostingMutation.mutate({
+                  data: {
+                    enabled: false,
+                    reason: "Paused by administrator for ledger review",
+                  },
+                })
+              }
+            >
+              Pause Posting
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {correctionTarget && (
         <CorrectionRequestDialog

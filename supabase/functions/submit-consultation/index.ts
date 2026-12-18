@@ -186,8 +186,7 @@ async function sendResendEmail(opts: {
 
 function getCorsHeaders(origin: string | null): Record<string, string> {
   const allowedRaw =
-    Deno.env.get("ALLOWED_PUBLIC_ORIGINS") ||
-    "https://celawllp.com,https://www.celawllp.com,http://localhost:3000,http://localhost:3002,http://localhost:5173,http://localhost:8080";
+    Deno.env.get("ALLOWED_PUBLIC_ORIGINS") || "https://celawllp.com,https://www.celawllp.com";
   const allowed = allowedRaw
     .split(",")
     .map((s) => s.trim())
@@ -200,6 +199,75 @@ function getCorsHeaders(origin: string | null): Record<string, string> {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     Vary: "Origin",
   };
+}
+
+const NAIROBI_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+function normalizeAndValidateConsultationSlot(
+  dateStr: string,
+  timeStr: string,
+): { normalizedTime: string; error?: string } {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!dateMatch) {
+    return { normalizedTime: timeStr, error: "Please choose a valid consultation date." };
+  }
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const dateProbe = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (
+    dateProbe.getUTCFullYear() !== year ||
+    dateProbe.getUTCMonth() !== month - 1 ||
+    dateProbe.getUTCDate() !== day
+  ) {
+    return { normalizedTime: timeStr, error: "Please choose a valid consultation date." };
+  }
+  const weekday = dateProbe.getUTCDay();
+  if (weekday === 0 || weekday === 6) {
+    return {
+      normalizedTime: timeStr,
+      error: "Consultations are available Monday to Friday (excluding weekends).",
+    };
+  }
+
+  const timeMatch = /^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i.exec(timeStr.trim());
+  if (!timeMatch) {
+    return {
+      normalizedTime: timeStr,
+      error: "Please enter a valid consultation time (e.g., 10:00 or 10:00 AM).",
+    };
+  }
+  let hours = Number(timeMatch[1]);
+  const minutes = Number(timeMatch[2]);
+  const meridiem = timeMatch[3]?.toUpperCase();
+  if (meridiem) {
+    if (hours < 1 || hours > 12) {
+      return { normalizedTime: timeStr, error: "Please enter a valid consultation time." };
+    }
+    if (meridiem === "PM" && hours < 12) hours += 12;
+    if (meridiem === "AM" && hours === 12) hours = 0;
+  }
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+    return { normalizedTime: timeStr, error: "Please enter a valid consultation time." };
+  }
+  const totalMinutes = hours * 60 + minutes;
+  if (totalMinutes < 8 * 60 || totalMinutes > 17 * 60) {
+    return {
+      normalizedTime: timeStr,
+      error: "Consultations are available between 8:00 AM and 5:00 PM EAT.",
+    };
+  }
+
+  const slotUtcMs = Date.UTC(year, month - 1, day, hours, minutes, 0) - NAIROBI_OFFSET_MS;
+  if (slotUtcMs <= Date.now()) {
+    return {
+      normalizedTime: timeStr,
+      error: "Preferred consultation date and time must be in the future.",
+    };
+  }
+
+  const normalizedTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  return { normalizedTime };
 }
 
 const EXPECTED_TURNSTILE_ACTION = "consultation-booking";
@@ -293,9 +361,12 @@ Deno.serve(async (req) => {
     const client_email = String(body.client_email ?? "").trim().toLowerCase();
     const client_phone = String(body.client_phone ?? "").trim();
     const rawArea = String(body.practice_area ?? "advisory").trim().toLowerCase();
-    const requestedLabel = String(body.practice_area_label ?? "").trim();
+    const requestedLabel = String(body.practice_area_label ?? "")
+      .replace(/[\r\n]+/g, " ")
+      .trim()
+      .slice(0, 100);
     const preferred_date = String(body.preferred_date ?? "").trim();
-    const preferred_time = String(body.preferred_time ?? "").trim();
+    const rawPreferredTime = String(body.preferred_time ?? "").trim();
     const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : null;
 
     const mappedArea =
@@ -313,7 +384,7 @@ Deno.serve(async (req) => {
         headers: { ...cors, "Content-Type": "application/json" },
       });
     }
-    if (client_phone.length < 7 || client_phone.length > 40) {
+    if (client_phone.length < 7 || client_phone.length > 30) {
       return new Response(JSON.stringify({ error: "Please enter a valid phone number." }), {
         status: 400,
         headers: { ...cors, "Content-Type": "application/json" },
@@ -325,19 +396,47 @@ Deno.serve(async (req) => {
         headers: { ...cors, "Content-Type": "application/json" },
       });
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(preferred_date) || preferred_time.length < 3) {
-      return new Response(
-        JSON.stringify({ error: "Please choose a preferred consultation date and time." }),
-        { status: 400, headers: { ...cors, "Content-Type": "application/json" } },
-      );
+    const slotCheck = normalizeAndValidateConsultationSlot(preferred_date, rawPreferredTime);
+    if (slotCheck.error) {
+      return new Response(JSON.stringify({ error: slotCheck.error }), {
+        status: 400,
+        headers: { ...cors, "Content-Type": "application/json" },
+      });
     }
+    const preferred_time = slotCheck.normalizedTime;
 
     const practice_area = mappedArea.base;
-    const practice_area_label = requestedLabel || mappedArea.label;
+    const practice_area_label = (requestedLabel || mappedArea.label).slice(0, 100);
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const { data: existingDuplicate } = await supabase
+      .from("consultations")
+      .select("id")
+      .eq("client_email", client_email)
+      .eq("preferred_date", preferred_date)
+      .eq("preferred_time", preferred_time)
+      .eq("status", "pending")
+      .gte("created_at", tenMinutesAgo)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingDuplicate) {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          id: existingDuplicate.id,
+          bookingReference: formatBookingReference(existingDuplicate.id),
+          practiceAreaLabel: practice_area_label,
+          deduplicated: true,
+        }),
+        { status: 200, headers: { ...cors, "Content-Type": "application/json" } },
+      );
+    }
 
     const { data: inserted, error } = await supabase
       .from("consultations")
@@ -356,10 +455,16 @@ Deno.serve(async (req) => {
       .single();
 
     if (error) {
-      return new Response(JSON.stringify({ error: error.message }), {
-        status: 400,
-        headers: { ...cors, "Content-Type": "application/json" },
-      });
+      console.error("[submit-consultation] insert failed:", error.message);
+      return new Response(
+        JSON.stringify({
+          error: "Could not submit your consultation request. Please check your details and try again.",
+        }),
+        {
+          status: 400,
+          headers: { ...cors, "Content-Type": "application/json" },
+        },
+      );
     }
 
     const ref = formatBookingReference(inserted.id);

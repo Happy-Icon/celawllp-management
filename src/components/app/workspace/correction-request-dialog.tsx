@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { extractChangedFields, type CorrectionEntityType } from "@/lib/correction-diff";
 import {
@@ -117,7 +118,7 @@ export function CorrectionRequestDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Request Correction — {title}</DialogTitle>
           <DialogDescription>
@@ -133,40 +134,44 @@ export function CorrectionRequestDialog({
           }}
           className="space-y-3"
         >
-          {fields.map((field) => (
-            <div key={field.key} className="space-y-1">
-              <label className="block text-xs font-medium text-muted-foreground">
-                {field.label}
-              </label>
-              {field.multiline ? (
-                <Textarea
-                  rows={2}
-                  value={draft[field.key] ?? ""}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
-                  }
-                />
-              ) : (
-                <Input
-                  type={field.inputType ?? "text"}
-                  value={draft[field.key] ?? ""}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
-                  }
-                />
-              )}
-            </div>
-          ))}
+          {fields.map((field) => {
+            const inputId = `correction-field-${field.key}`;
+            return (
+              <div key={field.key} className="space-y-1.5">
+                <Label htmlFor={inputId}>{field.label}</Label>
+                {field.multiline ? (
+                  <Textarea
+                    id={inputId}
+                    rows={3}
+                    value={draft[field.key] ?? ""}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                ) : (
+                  <Input
+                    id={inputId}
+                    type={field.inputType ?? "text"}
+                    value={draft[field.key] ?? ""}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
 
-          <div className="space-y-1">
-            <label className="block text-xs font-medium text-muted-foreground">
+          <div className="space-y-1.5">
+            <Label htmlFor="correction-reason">
               Explanation of error &amp; justification (min 5 chars)
-            </label>
+            </Label>
             <Textarea
+              id="correction-reason"
               required
               minLength={5}
               maxLength={1000}
-              rows={2}
+              rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Explain why the original record requires correction"

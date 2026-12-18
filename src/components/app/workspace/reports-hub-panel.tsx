@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Download, Eye, FileBarChart } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { selectClass } from "@/components/app/form-dialog";
+import { PageHeader } from "@/components/app/states";
 import { downloadGeneratedPdf, openGeneratedPdfPreviewTab } from "@/lib/pdf-client";
 import {
   generateWorkspaceReportPdf,
@@ -39,6 +42,7 @@ interface ReportsHubPanelProps {
 
 interface ReportDefinition {
   id: WorkspaceReportRequest["reportType"];
+  group: "firm" | "dossier" | "finance";
   title: string;
   description: string;
   scopeNote: string;
@@ -52,6 +56,7 @@ interface ReportDefinition {
 const REPORT_CATALOG: ReportDefinition[] = [
   {
     id: "individual_file_dossier",
+    group: "dossier",
     title: "Individual Legal File Dossier",
     description:
       "Full file particulars, stage timeline, court appearances, document index, and financial summary.",
@@ -61,6 +66,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "case_progress",
+    group: "dossier",
     title: "Case Progress History Report",
     description:
       "Chronological stage transitions, milestone timestamps (EAT), and responsible actors for a matter.",
@@ -70,6 +76,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "court_attendance",
+    group: "dossier",
     title: "Court Attendance History Report",
     description:
       "Detailed appearance log with court stations, outcomes, judicial directions, and next court dates.",
@@ -80,6 +87,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "court_diary",
+    group: "firm",
     title: "Court Diary & Cause List Report",
     description:
       "Consolidated hearing & mention cause list with courts, counsel, secretaries, and expected actions.",
@@ -90,6 +98,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "payment_statement",
+    group: "finance",
     title: "Client Payment Statement",
     description:
       "Segregated legal fees, client funds, and third-party balances, fee agreements, and transaction ledger.",
@@ -99,6 +108,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "expense_statement",
+    group: "finance",
     title: "Expense & Refund Statement",
     description:
       "Itemized disbursements and refunds across an individual file or your authorized practice portfolio.",
@@ -109,6 +119,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "client_account_summary",
+    group: "finance",
     title: "Client Account Summary",
     description:
       "Consolidated multi-matter fee billing, collections, outstanding balances, and trust holdings for one client.",
@@ -118,6 +129,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "lawyer_report",
+    group: "firm",
     title: "Lawyer Workload & Financial Report",
     description:
       "Matter portfolio breakdown, current stages, dual statuses, and aggregate fee metrics per advocate.",
@@ -128,6 +140,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "closed_files",
+    group: "firm",
     title: "Closed & Concluded Files Reconciliation",
     description:
       "Audits concluded, closed, and archived files showing independent legal status alongside financial settlement status.",
@@ -138,6 +151,7 @@ const REPORT_CATALOG: ReportDefinition[] = [
   },
   {
     id: "firm_financial",
+    group: "finance",
     title: "Firm-Wide Financial Performance Report",
     description:
       "Executive firm aggregates across all advocates, trust balances, pending cheques, and payment method totals.",
@@ -209,8 +223,8 @@ export function ReportsHubPanel({
   });
 
   function buildPayload(def: ReportDefinition): WorkspaceReportRequest | null {
-    const matterId = selectedMatterId || matters[0]?.id || "";
-    const clientId = selectedClientId || clients[0]?.id || "";
+    const matterId = selectedMatterId;
+    const clientId = selectedClientId;
     const lawyerId = role === "admin" && selectedLawyerId ? selectedLawyerId : null;
     const from = fromDate || null;
     const to = toDate || null;
@@ -220,26 +234,26 @@ export function ReportsHubPanel({
       case "case_progress":
       case "payment_statement":
         if (!matterId) {
-          toast.error("Select a legal file first.");
+          toast.error("Select a specific legal file in the filter bar first.");
           return null;
         }
         return { reportType: def.id, matterId };
       case "court_attendance":
         if (!matterId) {
-          toast.error("Select a legal file first.");
+          toast.error("Select a specific legal file in the filter bar first.");
           return null;
         }
         return { reportType: "court_attendance", matterId, fromDate: from, toDate: to };
       case "expense_statement":
         return {
           reportType: "expense_statement",
-          matterId: selectedMatterId || null,
+          matterId: matterId || null,
           fromDate: from,
           toDate: to,
         };
       case "client_account_summary":
         if (!clientId) {
-          toast.error("Select a client first.");
+          toast.error("Select a specific client in the filter bar first.");
           return null;
         }
         return { reportType: "client_account_summary", clientId };
@@ -264,29 +278,42 @@ export function ReportsHubPanel({
     });
   }
 
+  const reportSections = [
+    {
+      key: "dossier",
+      title: "Matter & Client Dossiers",
+      reports: visibleReports.filter((r) => r.group === "dossier"),
+    },
+    {
+      key: "firm",
+      title: "Firm & Operational Reports",
+      reports: visibleReports.filter((r) => r.group === "firm"),
+    },
+    {
+      key: "finance",
+      title: "Financial & Client Statements",
+      reports: visibleReports.filter((r) => r.group === "finance"),
+    },
+  ].filter((sec) => sec.reports.length > 0);
+
   return (
     <section className="no-print space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <FileBarChart className="h-5 w-5 text-primary" /> Official PDF Reports &amp; Statements
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Server-generated A4 PDF documents on C &amp; E Law LLP letterhead (Nairobi EAT
-            timestamps). Every generation is RBAC-enforced and audit logged.
-          </p>
-        </div>
-        <Badge variant="outline">{visibleReports.length} Authorized Reports</Badge>
-      </div>
+      <PageHeader
+        title="Official PDF Reports & Statements"
+        description="Server-generated A4 PDF documents on C & E Law LLP letterhead (Nairobi EAT timestamps). Every export is RBAC-enforced and audit logged."
+        actions={
+          <Badge variant="outline" className="tabular-nums">
+            {visibleReports.length} Authorized Reports
+          </Badge>
+        }
+      />
 
-      <div className="grid gap-3 rounded-lg border bg-card p-4 md:grid-cols-2 lg:grid-cols-4">
-        <div className="space-y-1">
-          <label htmlFor="report-matter" className="text-xs font-medium text-muted-foreground">
-            Legal File (for file-scoped reports)
-          </label>
+      <div className="grid gap-3 rounded-lg border bg-card p-4 shadow-card md:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="report-matter">Legal File (file-scoped reports)</Label>
           <select
             id="report-matter"
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            className={selectClass}
             value={selectedMatterId}
             onChange={(e) => setSelectedMatterId(e.target.value)}
           >
@@ -300,13 +327,11 @@ export function ReportsHubPanel({
         </div>
 
         {role !== "secretary" && (
-          <div className="space-y-1">
-            <label htmlFor="report-client" className="text-xs font-medium text-muted-foreground">
-              Client (for Client Account Summary)
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="report-client">Client (Account Summary)</Label>
             <select
               id="report-client"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              className={selectClass}
               value={selectedClientId}
               onChange={(e) => setSelectedClientId(e.target.value)}
             >
@@ -321,13 +346,11 @@ export function ReportsHubPanel({
         )}
 
         {role === "admin" && (
-          <div className="space-y-1">
-            <label htmlFor="report-lawyer" className="text-xs font-medium text-muted-foreground">
-              Advocate Filter (Admin)
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="report-lawyer">Advocate Filter (Admin)</Label>
             <select
               id="report-lawyer"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              className={selectClass}
               value={selectedLawyerId}
               onChange={(e) => setSelectedLawyerId(e.target.value)}
             >
@@ -342,10 +365,8 @@ export function ReportsHubPanel({
         )}
 
         <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
-            <label htmlFor="report-from" className="text-xs font-medium text-muted-foreground">
-              From Date
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="report-from">From Date</Label>
             <Input
               id="report-from"
               type="date"
@@ -353,10 +374,8 @@ export function ReportsHubPanel({
               onChange={(e) => setFromDate(e.target.value)}
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor="report-to" className="text-xs font-medium text-muted-foreground">
-              To Date
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="report-to">To Date</Label>
             <Input
               id="report-to"
               type="date"
@@ -367,64 +386,83 @@ export function ReportsHubPanel({
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {visibleReports.map((def) => {
-          const dlKey = `${def.id}-download`;
-          const pvKey = `${def.id}-preview`;
-          return (
-            <article
-              key={def.id}
-              className="flex flex-col justify-between rounded-lg border bg-card p-4 shadow-xs"
-            >
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold">{def.title}</h3>
-                  <div className="flex flex-wrap gap-1">
-                    {def.needsMatter === "required" && (
-                      <Badge variant="secondary" className="text-[10px]">
-                        File Required
-                      </Badge>
-                    )}
-                    {def.needsClient && (
-                      <Badge variant="secondary" className="text-[10px]">
-                        Client Required
-                      </Badge>
-                    )}
-                    {def.supportsDates && (
-                      <Badge variant="outline" className="text-[10px]">
-                        Date Filter
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground">{def.description}</p>
-                <p className="text-xs text-muted-foreground/80">{def.scopeNote}</p>
-              </div>
+      <div className="space-y-6">
+        {reportSections.map((sec) => (
+          <div key={sec.key} className="space-y-3">
+            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {sec.title}
+            </h3>
+            <div className="grid gap-4 md:grid-cols-2">
+              {sec.reports.map((def) => {
+                const dlKey = `${def.id}-download`;
+                const pvKey = `${def.id}-preview`;
+                const missingMatter = def.needsMatter === "required" && !selectedMatterId;
+                const missingClient = Boolean(def.needsClient) && !selectedClientId;
+                const missingSelection = missingMatter || missingClient;
+                return (
+                  <article
+                    key={def.id}
+                    className="flex flex-col justify-between rounded-lg border bg-card p-4 shadow-card"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-semibold text-foreground">{def.title}</h4>
+                        <div className="flex flex-wrap gap-1">
+                          {def.needsMatter === "required" && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              File Required
+                            </Badge>
+                          )}
+                          {def.needsClient && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              Client Required
+                            </Badge>
+                          )}
+                          {def.supportsDates && (
+                            <Badge variant="outline" className="text-[10px]">
+                              Date Filter
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{def.description}</p>
+                      <p className="text-xs text-muted-foreground/80">{def.scopeNote}</p>
+                      {missingSelection && (
+                        <p className="text-xs font-medium text-warning-foreground">
+                          {missingMatter
+                            ? "Select a specific Legal File above to enable this export."
+                            : "Select a specific Client above to enable this export."}
+                        </p>
+                      )}
+                    </div>
 
-              <div className="mt-4 flex flex-wrap gap-2 border-t pt-3">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={generateMutation.isPending}
-                  onClick={() => runReport(def, "download")}
-                >
-                  <Download className="h-4 w-4" />
-                  {activeKey === dlKey ? "Generating…" : "Download PDF"}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={generateMutation.isPending}
-                  onClick={() => runReport(def, "preview")}
-                >
-                  <Eye className="h-4 w-4" />
-                  {activeKey === pvKey ? "Opening…" : "Print Preview"}
-                </Button>
-              </div>
-            </article>
-          );
-        })}
+                    <div className="mt-4 flex flex-wrap gap-2 border-t pt-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={generateMutation.isPending || missingSelection}
+                        onClick={() => runReport(def, "download")}
+                      >
+                        <Download className="h-4 w-4" />
+                        {activeKey === dlKey ? "Generating…" : "Download PDF"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={generateMutation.isPending || missingSelection}
+                        onClick={() => runReport(def, "preview")}
+                      >
+                        <Eye className="h-4 w-4" />
+                        {activeKey === pvKey ? "Opening…" : "Print Preview"}
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </section>
   );

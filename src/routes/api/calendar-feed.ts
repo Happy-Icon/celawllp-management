@@ -21,7 +21,7 @@ export const Route = createFileRoute("/api/calendar-feed")({
           headers: {
             "Content-Type": "text/calendar; charset=utf-8",
             "Content-Disposition": 'inline; filename="ce-law-diary.ics"',
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "private, no-store",
           },
         });
       },

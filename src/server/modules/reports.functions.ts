@@ -267,14 +267,17 @@ export const generateWorkspaceReportPdf = createServerFn({ method: "POST" })
         }
       }
     } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
       console.error(
         `[reports:${data.reportType}] generation failed:`,
         error instanceof Error ? error.message : "UnknownError",
       );
-      throw new Error(
-        error instanceof Error && error.message
-          ? error.message
-          : "The requested PDF report could not be generated.",
-      );
+      if (code === "42501") {
+        throw new Error("You are not authorized to generate this report.");
+      }
+      if (code === "22023") {
+        throw new Error("Check the selected report filters and try again.");
+      }
+      throw new Error("The requested PDF report could not be generated.");
     }
   });

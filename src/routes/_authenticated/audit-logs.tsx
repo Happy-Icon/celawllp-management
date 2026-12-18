@@ -10,6 +10,13 @@ import { selectClass } from "@/components/app/form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { formatDateTime } from "@/lib/format";
 import type { AuditEventV2Row } from "@/server/management-db.server";
@@ -145,21 +152,21 @@ function AuditLogsPage() {
 
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <PageHeader
-            title="Unified Audit & Security Logs"
-            description="Append-only immutable trail covering workspace actions, file access views, failed authentication attempts, corrections, and database table mutations."
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={v2Rows.length === 0}
-            onClick={exportCsv}
-          >
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
-        </div>
+        <PageHeader
+          title="Unified Audit & Security Logs"
+          description="Append-only immutable trail covering workspace actions, file access views, failed authentication attempts, corrections, and database table mutations."
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={v2Rows.length === 0}
+              onClick={exportCsv}
+            >
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+          }
+        />
 
         <div className="flex flex-wrap gap-2">
           {CHANNELS.map((c) => (
@@ -233,7 +240,11 @@ function AuditLogsPage() {
               }
               emptyTitle="No matching audit events"
               columns={[
-                { key: "at", header: "Timestamp (EAT)", cell: (r) => formatDateTime(r.occurred_at) },
+                {
+                  key: "at",
+                  header: "Timestamp (EAT)",
+                  cell: (r) => <span className="tabular-nums">{formatDateTime(r.occurred_at)}</span>,
+                },
                 {
                   key: "src",
                   header: "Channel",
@@ -281,29 +292,48 @@ function AuditLogsPage() {
               ]}
             />
 
-            {selectedEvent && (
-              <div className="rounded-lg border bg-muted/30 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold">
-                    Event Metadata — {selectedEvent.action} ({selectedEvent.id})
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSelectedEvent(null)}
-                  >
-                    Close
-                  </Button>
-                </div>
-                <pre className="mt-2 max-h-64 overflow-auto rounded bg-background p-3 font-mono text-xs">
-                  {JSON.stringify(selectedEvent.metadata ?? {}, null, 2)}
-                </pre>
-              </div>
-            )}
+            <Sheet
+              open={Boolean(selectedEvent)}
+              onOpenChange={(open) => !open && setSelectedEvent(null)}
+            >
+              <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+                {selectedEvent && (
+                  <>
+                    <SheetHeader className="border-b px-6 py-4">
+                      <SheetTitle>Event Metadata — {selectedEvent.action}</SheetTitle>
+                      <SheetDescription className="font-mono text-xs">
+                        {selectedEvent.entity_type} · {selectedEvent.id}
+                      </SheetDescription>
+                    </SheetHeader>
+                    <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5 text-xs">
+                      <dl className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <dt className="text-muted-foreground">Timestamp (EAT)</dt>
+                          <dd className="mt-0.5 font-medium tabular-nums">
+                            {formatDateTime(selectedEvent.occurred_at)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted-foreground">Actor</dt>
+                          <dd className="mt-0.5 font-medium">
+                            {selectedEvent.actor_name ?? selectedEvent.actor_id ?? "System"}
+                          </dd>
+                        </div>
+                      </dl>
+                      <div className="space-y-1.5">
+                        <p className="font-medium text-muted-foreground">Payload Snapshot</p>
+                        <pre className="overflow-auto rounded-md border bg-muted/20 p-3 font-mono text-xs">
+                          {JSON.stringify(selectedEvent.metadata ?? {}, null, 2)}
+                        </pre>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </SheetContent>
+            </Sheet>
 
             {v2Total > PAGE_SIZE && (
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                 <span>
                   Showing {v2Page * PAGE_SIZE + 1}–{Math.min((v2Page + 1) * PAGE_SIZE, v2Total)} of{" "}
                   {v2Total}

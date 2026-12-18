@@ -30,7 +30,11 @@ export const Route = createFileRoute("/auth")({
   }),
   beforeLoad: async () => {
     const { data } = await supabase.auth.getUser();
-    if (data.user) throw redirect({ to: "/dashboard" });
+    if (data.user) {
+      const targetRoute =
+        import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? "/workspace" : "/dashboard";
+      throw redirect({ to: targetRoute });
+    }
   },
   component: AuthPage,
 });
@@ -84,10 +88,9 @@ function AuthPage() {
           reason: otpErr.message,
         },
       });
-      const msg = /signups not allowed/i.test(otpErr.message)
-        ? "This email is not active in the firm portal. Apply to join or contact an administrator."
-        : otpErr.message;
-      return setError(msg);
+      return setError(
+        "Could not send a verification code. Verify your email address or contact an administrator.",
+      );
     }
 
     setEmail(parsed.data.email);

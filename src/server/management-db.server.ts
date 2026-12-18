@@ -61,9 +61,9 @@ function managementDatabase(): {
     database = postgres(validated.connectionString, {
       ssl: resolvePostgresSsl(validated),
       connect_timeout: 10,
-      idle_timeout: 5,
+      idle_timeout: 10,
       max_lifetime: 60,
-      max: 1,
+      max: 5,
       prepare: false,
     });
   }
@@ -782,6 +782,12 @@ export function registerWorkspaceClient(
   input: WorkspaceClientInput,
 ): Promise<WorkspaceClientRow[]> {
   const useEncryption = isPiiEncryptionConfigured();
+  const hasSensitivePii = Boolean(input.idNumber?.trim() || input.kraPin?.trim());
+  const requireEncryption =
+    process.env["NODE_ENV"] === "production" || process.env["MANAGEMENT_PRODUCTION_CUTOVER"] === "true";
+  if (hasSensitivePii && !useEncryption && requireEncryption) {
+    throw new Error("Client PII encryption is not configured on this server.");
+  }
   const idEncrypted =
     useEncryption && input.idNumber?.trim() ? encryptPii(input.idNumber.trim()) : null;
   const idMasked =
