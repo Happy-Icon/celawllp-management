@@ -29,6 +29,7 @@ export const Route = createFileRoute("/lawyer-application")({
 
 function LawyerApplicationPage() {
   const turnstileRef = useRef<TurnstileInstance | null>(null);
+  const verifyingRef = useRef(false);
   const submitApplication = useServerFn(submitLawyerApplication);
   const [step, setStep] = useState<"email" | "code" | "application" | "submitted">("email");
   const [email, setEmail] = useState("");
@@ -69,26 +70,39 @@ function LawyerApplicationPage() {
     setStep("code");
   }
 
-  async function verifyEmail(event: React.FormEvent) {
-    event.preventDefault();
+  async function submitVerification(codeToVerify: string) {
+    if (verifyingRef.current) return;
     setError(null);
-    const parsed = otpVerifySchema.safeParse({ email, code });
-    if (!parsed.success)
+    const parsed = otpVerifySchema.safeParse({ email, code: codeToVerify });
+    if (!parsed.success) {
       return setError(
         parsed.error.issues[0]?.message ??
           "Enter the 8-digit verification code sent to your email.",
       );
+    }
 
+    verifyingRef.current = true;
     setBusy(true);
-    const { error: verifyError } = await supabase.auth.verifyOtp({
-      email: parsed.data.email,
-      token: parsed.data.code,
-      type: "email",
-    });
-    setBusy(false);
-    if (verifyError)
-      return setError("The verification code was not accepted. Request a new code and try again.");
-    setStep("application");
+    try {
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email: parsed.data.email,
+        token: parsed.data.code,
+        type: "email",
+      });
+      if (verifyError) {
+        setError("Wrong verification code. Request a new code and try again.");
+        return;
+      }
+      setStep("application");
+    } finally {
+      verifyingRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  function verifyEmail(event: React.FormEvent) {
+    event.preventDefault();
+    void submitVerification(code);
   }
 
   async function apply(event: React.FormEvent) {
@@ -218,34 +232,40 @@ function LawyerApplicationPage() {
               Change
             </button>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="application-code">8-digit email verification code</Label>
+          <div className="space-y-3">
+            {error && (
+              <p role="alert" className="text-center text-sm font-medium text-destructive">
+                {error}
+              </p>
+            )}
+            <Label htmlFor="application-code" className="sr-only">
+              8-digit email verification code
+            </Label>
             <OtpCodeInput
               id="application-code"
               value={code}
-              onChange={setCode}
+              onChange={(next) => {
+                setCode(next);
+                if (error) setError(null);
+              }}
+              onComplete={(completed) => void submitVerification(completed)}
               length={8}
               disabled={busy}
+              error={Boolean(error)}
               autoFocus
             />
           </div>
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
           <Button
             type="submit"
             className="h-11 w-full gap-2"
             loading={busy}
-            disabled={code.length < 6}
+            disabled={code.length < 8}
           >
             {busy ? (
               "Verifying…"
             ) : (
               <>
-                Verify &amp; continue <ArrowRight className="h-4 w-4" />
+                Verify Code <ArrowRight className="h-4 w-4" />
               </>
             )}
           </Button>
