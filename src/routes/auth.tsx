@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { toast } from "sonner";
-import { AlertCircle, ArrowRight, Mail, MailCheck, RotateCcw } from "lucide-react";
+import { AlertCircle, ArrowRight, Mail, MailCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthLayout } from "@/components/app/auth-layout";
 import { OtpCodeInput } from "@/components/app/otp-code-input";
@@ -43,6 +43,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const turnstileRef = useRef<TurnstileInstance | null>(null);
+  const verifyingRef = useRef(false);
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -99,40 +100,52 @@ function AuthPage() {
     toast.success(`An 8-digit verification code was sent to ${parsed.data.email}`);
   }
 
-  async function verifyCode(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitVerification(codeToVerify: string) {
+    if (verifyingRef.current) return;
     setError(null);
-    const parsed = otpVerifySchema.safeParse({ email, code });
-    if (!parsed.success)
+    const parsed = otpVerifySchema.safeParse({ email, code: codeToVerify });
+    if (!parsed.success) {
       return setError(
         parsed.error.issues[0]?.message ??
           "Enter the 8-digit verification code sent to your email.",
       );
-
-    setBusy(true);
-    const { error: verifyErr } = await supabase.auth.verifyOtp({
-      email: parsed.data.email,
-      token: parsed.data.code,
-      type: "email",
-    });
-    setBusy(false);
-
-    if (verifyErr) {
-      void logFailedAuthAttempt({
-        data: {
-          stage: "otp_verify",
-          email: parsed.data.email,
-          reason: verifyErr.message,
-        },
-      });
-      return setError(verifyErr.message);
     }
 
-    queryClient.removeQueries({ queryKey: ["current-user"] });
-    toast.success("Signed in");
-    const targetRoute =
-      import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? "/workspace" : "/dashboard";
-    navigate({ to: targetRoute, replace: true });
+    verifyingRef.current = true;
+    setBusy(true);
+    try {
+      const { error: verifyErr } = await supabase.auth.verifyOtp({
+        email: parsed.data.email,
+        token: parsed.data.code,
+        type: "email",
+      });
+
+      if (verifyErr) {
+        void logFailedAuthAttempt({
+          data: {
+            stage: "otp_verify",
+            email: parsed.data.email,
+            reason: verifyErr.message,
+          },
+        });
+        setError("Wrong verification code, please try again.");
+        return;
+      }
+
+      queryClient.removeQueries({ queryKey: ["current-user"] });
+      toast.success("Signed in");
+      const targetRoute =
+        import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? "/workspace" : "/dashboard";
+      navigate({ to: targetRoute, replace: true });
+    } finally {
+      verifyingRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  function verifyCode(e: React.FormEvent) {
+    e.preventDefault();
+    void submitVerification(code);
   }
 
   return (
@@ -243,53 +256,60 @@ function AuthPage() {
             </button>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="otp-code">8-digit email verification code</Label>
+          <div className="space-y-3">
+            {error && (
+              <p role="alert" className="text-center text-sm font-medium text-destructive">
+                {error}
+              </p>
+            )}
+            <Label htmlFor="otp-code" className="sr-only">
+              8-digit email verification code
+            </Label>
             <OtpCodeInput
               id="otp-code"
               value={code}
-              onChange={setCode}
+              onChange={(next) => {
+                setCode(next);
+                if (error) setError(null);
+              }}
+              onComplete={(completed) => void submitVerification(completed)}
               length={8}
               disabled={busy}
+              error={Boolean(error)}
               autoFocus
             />
           </div>
-
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
 
           <Button
             type="submit"
             className="h-11 w-full gap-2"
             loading={busy}
-            disabled={code.length < 6}
+            disabled={code.length < 8}
           >
             {busy ? (
               "Verifying…"
             ) : (
               <>
-                Verify &amp; Sign in <ArrowRight className="h-4 w-4" />
+                Verify Code <ArrowRight className="h-4 w-4" />
               </>
             )}
           </Button>
 
-          <button
-            type="button"
-            className="inline-flex w-full items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-            onClick={() => {
-              setStep("email");
-              setCode("");
-              setError(null);
-              resetCaptcha();
-            }}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Use another email or request a new code
-          </button>
+          <p className="text-center text-xs text-muted-foreground">
+            Didn&apos;t receive the email?{" "}
+            <button
+              type="button"
+              className="font-medium text-primary hover:underline"
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setError(null);
+                resetCaptcha();
+              }}
+            >
+              Click here to resend.
+            </button>
+          </p>
         </form>
       )}
     </AuthLayout>

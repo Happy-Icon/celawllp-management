@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,6 +22,7 @@ export function AdminMfaGate() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const verifyingRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -99,32 +100,44 @@ export function AdminMfaGate() {
     setSecret(data.totp.secret);
   }
 
-  async function verifyCode(event: React.FormEvent) {
-    event.preventDefault();
-    if (!factorId) return;
+  async function submitTotp(codeToVerify: string) {
+    if (!factorId || verifyingRef.current) return;
+    verifyingRef.current = true;
     setBusy(true);
     setError(null);
-    const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
-    setBusy(false);
-    if (verifyError) {
-      setError("The authenticator code was not accepted. Check the code and try again.");
-      return;
-    }
-    const { error: logError } = await supabase.rpc("record_auth_activity", {
-      _event_type: "mfa_verified",
-    });
-    if (logError) console.warn("MFA verification activity could not be recorded.");
-    if (me?.profile?.admin_mfa_recovery_pending) {
-      const { error: recoveryError } = await supabase.rpc("complete_admin_mfa_recovery");
-      if (recoveryError) {
-        setError(
-          "A fresh authenticator session is required. Wait a few seconds, then verify a new code or sign in again.",
-        );
+    try {
+      const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({
+        factorId,
+        code: codeToVerify,
+      });
+      if (verifyError) {
+        setError("Wrong authenticator code, please try again.");
         return;
       }
+      const { error: logError } = await supabase.rpc("record_auth_activity", {
+        _event_type: "mfa_verified",
+      });
+      if (logError) console.warn("MFA verification activity could not be recorded.");
+      if (me?.profile?.admin_mfa_recovery_pending) {
+        const { error: recoveryError } = await supabase.rpc("complete_admin_mfa_recovery");
+        if (recoveryError) {
+          setError(
+            "A fresh authenticator session is required. Wait a few seconds, then verify a new code or sign in again.",
+          );
+          return;
+        }
+      }
+      await supabase.auth.refreshSession();
+      await queryClient.invalidateQueries({ queryKey: ["current-user"] });
+    } finally {
+      verifyingRef.current = false;
+      setBusy(false);
     }
-    await supabase.auth.refreshSession();
-    await queryClient.invalidateQueries({ queryKey: ["current-user"] });
+  }
+
+  function verifyCode(event: React.FormEvent) {
+    event.preventDefault();
+    void submitTotp(code);
   }
 
   async function signOut() {
@@ -172,22 +185,31 @@ export function AdminMfaGate() {
                 restart the setup.
               </p>
             )}
-            <div className="space-y-2">
+            <div className="space-y-3">
+              {error && (
+                <p role="alert" className="text-center text-sm font-medium text-destructive">
+                  {error}
+                </p>
+              )}
               <Label htmlFor="admin-totp-code">6-digit authenticator code</Label>
               <OtpCodeInput
                 id="admin-totp-code"
                 length={6}
                 value={code}
-                onChange={setCode}
+                onChange={(next) => {
+                  setCode(next);
+                  if (error) setError(null);
+                }}
+                onComplete={(completed) => void submitTotp(completed)}
                 disabled={busy}
+                error={Boolean(error)}
                 autoFocus
                 ariaLabel="Authenticator code"
               />
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" loading={busy} disabled={code.length < 6}>
-                {busy ? "Verifying…" : "Verify and continue"}
+              <Button type="submit" className="w-full" loading={busy} disabled={code.length < 6}>
+                {busy ? "Verifying…" : "Verify Code"}
               </Button>
               {state === "pending" && !qrCode && (
                 <Button type="button" variant="outline" disabled={busy} onClick={restartEnrollment}>
