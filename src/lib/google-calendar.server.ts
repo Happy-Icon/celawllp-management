@@ -244,6 +244,16 @@ interface ActiveConnection {
 export async function getActiveConnectionForUser(userId: string): Promise<ActiveConnection | null> {
   if (!getGoogleCalendarConfigStatus().configured) return null;
 
+  const { data: profile, error: profileErr } = await supabaseAdmin
+    .from("profiles")
+    .select("is_active, account_status")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (profileErr || !profile || !profile.is_active || profile.account_status !== "active") {
+    return null;
+  }
+
   const { data: conn, error } = await supabaseAdmin
     .from("google_calendar_connections")
     .select("*")
@@ -270,9 +280,12 @@ export async function getActiveConnectionForUser(userId: string): Promise<Active
         .eq("user_id", userId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to refresh Google access token";
+      const permanentRevocation = /invalid_grant|revoked/i.test(msg);
       await supabaseAdmin
         .from("google_calendar_connections")
-        .update({ last_error: msg })
+        .update(
+          permanentRevocation ? { last_error: msg, sync_enabled: false } : { last_error: msg },
+        )
         .eq("user_id", userId);
       throw err;
     }
@@ -778,15 +791,23 @@ export async function queryAdvocateFreeBusy(opts: {
   advocateId: string;
   startIso: string;
   endIso: string;
+  includePrimary?: boolean;
 }): Promise<{ connected: boolean; hasConflict: boolean; conflicts: FreeBusyConflict[] }> {
   const conn = await getActiveConnectionForUser(opts.advocateId);
   if (!conn) {
     return { connected: false, hasConflict: false, conflicts: [] };
   }
 
-  const items = [{ id: "primary" }];
+  const includePrimary = opts.includePrimary !== false;
+  const items: Array<{ id: string }> = [];
+  if (includePrimary) {
+    items.push({ id: "primary" });
+  }
   if (conn.calendarId && conn.calendarId !== "primary") {
     items.push({ id: conn.calendarId });
+  }
+  if (items.length === 0) {
+    return { connected: true, hasConflict: false, conflicts: [] };
   }
 
   const res = await fetch(`${GOOGLE_CALENDAR_API}/freeBusy`, {

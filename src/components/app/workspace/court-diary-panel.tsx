@@ -10,17 +10,32 @@ import {
   FilePenLine,
   History,
   List,
+  MoreHorizontal,
+  Search,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarConflictBanner } from "@/components/app/calendar-conflict-banner";
-import { LoadingState } from "@/components/app/states";
+import { FormDrawer } from "@/components/app/form-drawer";
+import { selectClass } from "@/components/app/form-dialog";
+import { ErrorState, LoadingState, PageHeader } from "@/components/app/states";
+import { StatusBadge } from "@/components/app/status-badge";
 import {
   CorrectionRequestDialog,
   type CorrectionEditableField,
 } from "@/components/app/workspace/correction-request-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { downloadGeneratedPdf } from "@/lib/pdf-client";
 import { formatDateTime, toNairobiIso } from "@/lib/format";
@@ -76,9 +91,16 @@ export function CourtDiaryPanel({
   const [expectedAction, setExpectedAction] = useState("");
   const [externalCaseNumber, setExternalCaseNumber] = useState("");
 
-  const [activeAttendanceId, setActiveAttendanceId] = useState<string | null>(null);
+  const [activeAttendanceRow, setActiveAttendanceRow] = useState<{
+    attendance_id: string;
+    matter_number: string;
+    purpose: string;
+  } | null>(null);
   const [historyAttendanceId, setHistoryAttendanceId] = useState<string | null>(null);
-  const [rescheduleTargetId, setRescheduleTargetId] = useState<string | null>(null);
+  const [rescheduleTargetRow, setRescheduleTargetRow] = useState<{
+    attendance_id: string;
+    matter_number: string;
+  } | null>(null);
   const [rescheduleLocal, setRescheduleLocal] = useState("");
   const [rescheduleCourt, setRescheduleCourt] = useState("");
   const [rescheduleVenue, setRescheduleVenue] = useState("");
@@ -86,7 +108,10 @@ export function CourtDiaryPanel({
   const [rescheduleExpectedStage, setRescheduleExpectedStage] = useState("");
   const [rescheduleExpectedAction, setRescheduleExpectedAction] = useState("");
   const [rescheduleReason, setRescheduleReason] = useState("");
-  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
+  const [cancelTargetRow, setCancelTargetRow] = useState<{
+    attendance_id: string;
+    matter_number: string;
+  } | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [correctionTarget, setCorrectionTarget] = useState<{
     matterId: string;
@@ -232,7 +257,7 @@ export function CourtDiaryPanel({
         queryClient.invalidateQueries({ queryKey: ["workspace-attendance-fee-tasks"] }),
         queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
       ]);
-      setActiveAttendanceId(null);
+      setActiveAttendanceRow(null);
       setDirections("");
       setNextAction("");
       setNextScheduledLocal("");
@@ -252,7 +277,7 @@ export function CourtDiaryPanel({
         queryClient.invalidateQueries({ queryKey: ["workspace-notifications"] }),
         queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
       ]);
-      setRescheduleTargetId(null);
+      setRescheduleTargetRow(null);
       setRescheduleReason("");
       toast.success("Court appearance rescheduled.");
     },
@@ -270,7 +295,7 @@ export function CourtDiaryPanel({
         queryClient.invalidateQueries({ queryKey: ["workspace-attendance-fee-tasks"] }),
         queryClient.invalidateQueries({ queryKey: ["workspace-dashboard"] }),
       ]);
-      setCancelTargetId(null);
+      setCancelTargetRow(null);
       setCancelReason("");
       toast.success("Court appearance cancelled.");
     },
@@ -300,8 +325,7 @@ export function CourtDiaryPanel({
     },
   });
 
-  function submitSchedule(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submitSchedule() {
     let scheduledAt: string;
     try {
       scheduledAt = toNairobiIso(scheduledLocal);
@@ -325,8 +349,7 @@ export function CourtDiaryPanel({
     });
   }
 
-  function submitAttendance(event: React.FormEvent<HTMLFormElement>, attendanceId: string) {
-    event.preventDefault();
+  function submitAttendance(attendanceId: string) {
     let nextScheduledAt: string | null = null;
     if (nextScheduledLocal) {
       try {
@@ -351,238 +374,98 @@ export function CourtDiaryPanel({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">Central Court Diary</h2>
-          <p className="text-xs text-muted-foreground">
-            Scoped to your authorized files. Attendance entries are append-only and notify the
-            responsible lawyer.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Input
-            className="w-64"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search file, court, client, or station"
-          />
-          <Button
-            type="button"
-            variant={viewMode === "list" ? "default" : "outline"}
-            onClick={() => setViewMode("list")}
-          >
-            <List className="h-4 w-4" /> List
-          </Button>
-          <Button
-            type="button"
-            variant={viewMode === "calendar" ? "default" : "outline"}
-            onClick={() => setViewMode("calendar")}
-          >
-            <Calendar className="h-4 w-4" /> Calendar
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={exportPdfMutation.isPending}
-            onClick={() => exportPdfMutation.mutate({ reportType: "court_diary" })}
-          >
-            <Download className="h-4 w-4" /> Diary PDF
-          </Button>
-          <Button type="button" onClick={() => setScheduleOpen((open) => !open)}>
-            <CalendarPlus className="h-4 w-4" />
-            {scheduleOpen ? "Close Scheduler" : "Schedule Court Date"}
-          </Button>
-        </div>
-      </div>
-
-      {scheduleOpen && (
-        <form
-          onSubmit={submitSchedule}
-          className="grid gap-3 rounded-lg border bg-card p-5 md:grid-cols-2"
-        >
-          <h3 className="text-base font-medium md:col-span-2">Schedule Court Appearance</h3>
-          <div className="space-y-1.5">
-            <label htmlFor="diary-file" className="block text-xs font-medium text-muted-foreground">
-              Authorized file
-            </label>
-            <select
-              id="diary-file"
-              required
-              aria-label="Authorized file"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              value={matterId}
-              onChange={(e) => setMatterId(e.target.value)}
+    <div className="space-y-5">
+      <PageHeader
+        title="Central Court Diary"
+        description="Scoped to your authorized files. Attendance updates are append-only and automatically notify the responsible lawyer."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={exportPdfMutation.isPending}
+              onClick={() => exportPdfMutation.mutate({ reportType: "court_diary" })}
             >
-              <option value="">Select authorized file</option>
-              {matters.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.matter_number} · {m.client_name} ({m.title})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="diary-datetime"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Court date and time
-            </label>
-            <Input
-              id="diary-datetime"
-              required
-              type="datetime-local"
-              aria-label="Court date and time"
-              value={scheduledLocal}
-              onChange={(e) => setScheduledLocal(e.target.value)}
-            />
-          </div>
-          {selectedMatter && scheduledStartIso && (
-            <div className="md:col-span-2">
-              <CalendarConflictBanner
-                advocateId={selectedMatter.responsible_advocate}
-                startIso={scheduledStartIso}
-                durationMinutes={60}
-              />
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="diary-court"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Court station
-            </label>
-            <Input
-              id="diary-court"
-              maxLength={160}
-              value={court}
-              onChange={(e) => setCourt(e.target.value)}
-              placeholder="e.g., Mombasa Law Courts"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="diary-venue"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Courtroom
-            </label>
-            <Input
-              id="diary-venue"
-              maxLength={160}
-              value={venue}
-              onChange={(e) => setVenue(e.target.value)}
-              placeholder="Where applicable"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="diary-purpose"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Appearance type
-            </label>
-            <Input
-              id="diary-purpose"
-              required
-              maxLength={200}
-              value={purpose}
-              onChange={(e) => setPurpose(e.target.value)}
-              placeholder="Hearing, Mention, etc."
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label
-              htmlFor="diary-expected-stage"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Expected case stage (optional)
-            </label>
-            {(selectedCategoryStagesQuery.data?.length ?? 0) > 0 ? (
-              <select
-                id="diary-expected-stage"
-                aria-label="Expected case stage"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                value={expectedStage}
-                onChange={(e) => setExpectedStage(e.target.value)}
-              >
-                <option value="">Select expected stage (optional)</option>
-                {(selectedCategoryStagesQuery.data ?? [])
-                  .filter((st) => st.is_enabled)
-                  .map((st) => (
-                    <option key={st.stage_code} value={st.stage_code}>
-                      {st.display_order}. {st.label}
-                    </option>
-                  ))}
-              </select>
-            ) : (
-              <Input
-                id="diary-expected-stage"
-                maxLength={80}
-                value={expectedStage}
-                onChange={(e) => setExpectedStage(e.target.value)}
-                placeholder="Optional"
-              />
-            )}
-          </div>
-          <div className="space-y-1.5 md:col-span-2">
-            <label
-              htmlFor="diary-expected-action"
-              className="block text-xs font-medium text-muted-foreground"
-            >
-              Action expected at this appearance
-            </label>
-            <Input
-              id="diary-expected-action"
-              required
-              maxLength={1000}
-              value={expectedAction}
-              onChange={(e) => setExpectedAction(e.target.value)}
-              placeholder="What should happen at this appearance"
-            />
-          </div>
-          {canEnterInitialCaseNumber && (
-            <Input
-              maxLength={120}
-              className="md:col-span-2"
-              value={externalCaseNumber}
-              onChange={(e) => setExternalCaseNumber(e.target.value)}
-              placeholder="Initial external court case number (optional, writable once while blank)"
-            />
-          )}
-          <div className="md:col-span-2">
-            <Button type="submit" loading={scheduleMutation.isPending} disabled={!matterId}>
-              {scheduleMutation.isPending ? "Scheduling…" : "Save Court Date"}
+              <Download className="h-4 w-4" /> Diary PDF
+            </Button>
+            <Button type="button" size="sm" onClick={() => setScheduleOpen(true)}>
+              <CalendarPlus className="h-4 w-4" /> Schedule Court Date
             </Button>
           </div>
-        </form>
-      )}
+        }
+      />
 
       {diaryQuery.isError && (
-        <div role="alert" className="rounded-md border border-destructive/40 p-4 text-sm">
-          Court diary could not be verified.
-        </div>
+        <ErrorState
+          error={diaryQuery.error ?? new Error("Court diary could not be verified.")}
+          onRetry={() => void diaryQuery.refetch()}
+        />
       )}
 
-      <Tabs value={diaryTab} onValueChange={setDiaryTab} className="space-y-3">
-        <TabsList>
-          <TabsTrigger value="diary">Court Diary</TabsTrigger>
-          {canAccessFinance && (
-            <TabsTrigger value="fees">
-              Attendance Fee Tasks
-              {(feeTasksQuery.data?.length ?? 0) > 0 && (
-                <span className="ml-1.5 text-xs text-muted-foreground">
-                  {feeTasksQuery.data?.length}
-                </span>
-              )}
-            </TabsTrigger>
+      <Tabs value={diaryTab} onValueChange={setDiaryTab} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <TabsList>
+            <TabsTrigger value="diary">Court Diary</TabsTrigger>
+            {canAccessFinance && (
+              <TabsTrigger value="fees">
+                Attendance Fee Tasks
+                {(feeTasksQuery.data?.length ?? 0) > 0 && (
+                  <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">
+                    {feeTasksQuery.data?.length}
+                  </span>
+                )}
+              </TabsTrigger>
+            )}
+          </TabsList>
+
+          {diaryTab === "diary" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  className="bg-card pr-8 pl-9"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search file, court, or station…"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearch("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="inline-flex rounded-md border bg-card p-0.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 px-2.5"
+                  variant={viewMode === "list" ? "secondary" : "ghost"}
+                  onClick={() => setViewMode("list")}
+                >
+                  <List className="h-4 w-4" /> List
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 px-2.5"
+                  variant={viewMode === "calendar" ? "secondary" : "ghost"}
+                  onClick={() => setViewMode("calendar")}
+                >
+                  <Calendar className="h-4 w-4" /> Calendar
+                </Button>
+              </div>
+            </div>
           )}
-        </TabsList>
+        </div>
 
         <TabsContent value="diary">
-          <div className="mb-3 flex flex-wrap gap-1.5">
+          <div className="mb-4 flex flex-wrap gap-1.5">
             {(
               [
                 ["all", "All Events"],
@@ -605,7 +488,7 @@ export function CourtDiaryPanel({
           {diaryQuery.isLoading ? (
             <LoadingState label="Loading court diary…" />
           ) : viewMode === "calendar" ? (
-            <div className="space-y-3 rounded-lg border bg-card p-4">
+            <div className="space-y-3 rounded-lg border bg-card p-4 shadow-card">
               <div className="flex items-center justify-between">
                 <Button
                   type="button"
@@ -656,7 +539,9 @@ export function CourtDiaryPanel({
                   >
                     {cell.day && (
                       <>
-                        <div className="font-semibold text-muted-foreground">{cell.day}</div>
+                        <div className="font-semibold text-muted-foreground tabular-nums">
+                          {cell.day}
+                        </div>
                         <div className="mt-1 space-y-1">
                           {cell.events.map((ev) => (
                             <button
@@ -681,39 +566,36 @@ export function CourtDiaryPanel({
               {diaryRows.map((row) => (
                 <article
                   key={row.attendance_id}
-                  className="rounded-lg border bg-card p-4 text-sm transition-colors hover:border-primary/40"
+                  className="rounded-lg border bg-card p-4 text-sm shadow-card transition-colors hover:border-primary/40"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2 font-semibold">
-                        <span>{row.matter_number}</span>
+                        <span className="tabular-nums">{row.matter_number}</span>
                         <span className="text-muted-foreground">·</span>
                         <span>{row.purpose}</span>
-                        {row.outcome && (
-                          <span className="rounded bg-muted px-2 py-0.5 text-xs uppercase">
-                            {row.outcome}
-                          </span>
-                        )}
+                        <StatusBadge status={row.status} />
+                        {row.outcome && <StatusBadge status={row.outcome} />}
                       </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Court Case: {row.external_case_number ?? "Not entered"} · Client:{" "}
                         {row.client_name} · Lawyer: {row.lawyer_name ?? "Assigned"}
                         {row.assigned_secretaries
                           ? ` · Secretary: ${row.assigned_secretaries}`
                           : ""}
                       </p>
-                      <p className="mt-1 text-xs tabular-nums">
+                      <p className="text-xs tabular-nums text-foreground">
                         <Clock className="mr-1 inline h-3.5 w-3.5 text-muted-foreground" />
                         {formatDateTime(row.scheduled_at)}
                         {row.court ? ` · ${row.court}` : ""}
                         {row.venue ? ` (${row.venue})` : ""}
                       </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Stage: {row.expected_stage ?? "Not set"} · Expected Action:{" "}
                         {row.expected_action ?? "—"}
                       </p>
                       {row.directions && (
-                        <p className="mt-1 text-xs">
+                        <p className="text-xs text-foreground/90">
                           <strong>Latest Directions:</strong> {row.directions}
                           {row.next_scheduled_at
                             ? ` · Next date: ${formatDateTime(row.next_scheduled_at)}`
@@ -722,7 +604,27 @@ export function CourtDiaryPanel({
                       )}
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {row.status === "scheduled" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setActiveAttendanceRow({
+                              attendance_id: row.attendance_id,
+                              matter_number: row.matter_number,
+                              purpose: row.purpose,
+                            });
+                            setOutcome("proceeded");
+                            setDirections("");
+                            setNextAction("");
+                            setNextScheduledLocal("");
+                            setNote("");
+                          }}
+                        >
+                          Record Attendance
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         size="sm"
@@ -731,307 +633,119 @@ export function CourtDiaryPanel({
                       >
                         Open File
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          setHistoryAttendanceId(
-                            historyAttendanceId === row.attendance_id ? null : row.attendance_id,
-                          )
-                        }
-                      >
-                        <History className="h-3.5 w-3.5" /> History
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={exportPdfMutation.isPending}
-                        onClick={() =>
-                          exportPdfMutation.mutate({
-                            reportType: "court_attendance",
-                            matterId: row.matter_id,
-                          })
-                        }
-                      >
-                        <Download className="h-3.5 w-3.5" /> Attendance PDF
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          setCorrectionTarget({
-                            matterId: row.matter_id,
-                            entityType: "court_event",
-                            entityId: row.attendance_id,
-                            title: `${row.matter_number} Court Date`,
-                            fields: [
-                              { key: "purpose", label: "Appearance Type", initialValue: row.purpose },
-                              {
-                                key: "court",
-                                label: "Court Station",
-                                initialValue: row.court ?? "",
-                              },
-                              { key: "venue", label: "Courtroom", initialValue: row.venue ?? "" },
-                              {
-                                key: "expected_stage",
-                                label: "Expected Stage",
-                                initialValue: row.expected_stage ?? "",
-                              },
-                              {
-                                key: "expected_action",
-                                label: "Expected Action",
-                                initialValue: row.expected_action ?? "",
-                              },
-                            ],
-                          })
-                        }
-                      >
-                        <FilePenLine className="h-3.5 w-3.5" /> Request Correction
-                      </Button>
-                      {row.status === "scheduled" && (
-                        <>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => {
-                              setRescheduleTargetId(
-                                rescheduleTargetId === row.attendance_id ? null : row.attendance_id,
-                              );
-                              setCancelTargetId(null);
-                              setActiveAttendanceId(null);
-                              setRescheduleCourt(row.court ?? "");
-                              setRescheduleVenue(row.venue ?? "");
-                              setReschedulePurpose(row.purpose);
-                              setRescheduleExpectedStage(row.expected_stage ?? "");
-                              setRescheduleExpectedAction(row.expected_action ?? "");
-                              setRescheduleLocal("");
-                              setRescheduleReason("");
-                            }}
+                            className="h-8 w-8 px-0"
+                            aria-label="More court appearance actions"
                           >
-                            Reschedule
+                            <MoreHorizontal className="h-4 w-4" />
                           </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setCancelTargetId(
-                                cancelTargetId === row.attendance_id ? null : row.attendance_id,
-                              );
-                              setRescheduleTargetId(null);
-                              setActiveAttendanceId(null);
-                              setCancelReason("");
-                            }}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onClick={() =>
+                              setHistoryAttendanceId(
+                                historyAttendanceId === row.attendance_id ? null : row.attendance_id,
+                              )
+                            }
                           >
-                            Cancel
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                              setActiveAttendanceId(
-                                activeAttendanceId === row.attendance_id ? null : row.attendance_id,
-                              );
-                              setRescheduleTargetId(null);
-                              setCancelTargetId(null);
-                              setOutcome("proceeded");
-                              setDirections("");
-                              setNextAction("");
-                              setNextScheduledLocal("");
-                              setNote("");
-                            }}
+                            <History className="h-4 w-4" />
+                            {historyAttendanceId === row.attendance_id
+                              ? "Hide History"
+                              : "View Attendance History"}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={exportPdfMutation.isPending}
+                            onClick={() =>
+                              exportPdfMutation.mutate({
+                                reportType: "court_attendance",
+                                matterId: row.matter_id,
+                              })
+                            }
                           >
-                            Record Attendance
-                          </Button>
-                        </>
-                      )}
+                            <Download className="h-4 w-4" /> Attendance PDF
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() =>
+                              setCorrectionTarget({
+                                matterId: row.matter_id,
+                                entityType: "court_event",
+                                entityId: row.attendance_id,
+                                title: `${row.matter_number} Court Date`,
+                                fields: [
+                                  {
+                                    key: "purpose",
+                                    label: "Appearance Type",
+                                    initialValue: row.purpose,
+                                  },
+                                  {
+                                    key: "court",
+                                    label: "Court Station",
+                                    initialValue: row.court ?? "",
+                                  },
+                                  {
+                                    key: "venue",
+                                    label: "Courtroom",
+                                    initialValue: row.venue ?? "",
+                                  },
+                                  {
+                                    key: "expected_stage",
+                                    label: "Expected Stage",
+                                    initialValue: row.expected_stage ?? "",
+                                  },
+                                  {
+                                    key: "expected_action",
+                                    label: "Expected Action",
+                                    initialValue: row.expected_action ?? "",
+                                  },
+                                ],
+                              })
+                            }
+                          >
+                            <FilePenLine className="h-4 w-4" /> Request Correction
+                          </DropdownMenuItem>
+                          {row.status === "scheduled" && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setRescheduleTargetRow({
+                                    attendance_id: row.attendance_id,
+                                    matter_number: row.matter_number,
+                                  });
+                                  setRescheduleCourt(row.court ?? "");
+                                  setRescheduleVenue(row.venue ?? "");
+                                  setReschedulePurpose(row.purpose);
+                                  setRescheduleExpectedStage(row.expected_stage ?? "");
+                                  setRescheduleExpectedAction(row.expected_action ?? "");
+                                  setRescheduleLocal("");
+                                  setRescheduleReason("");
+                                }}
+                              >
+                                Reschedule Court Date
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                className="text-destructive focus:text-destructive"
+                                onClick={() => {
+                                  setCancelTargetRow({
+                                    attendance_id: row.attendance_id,
+                                    matter_number: row.matter_number,
+                                  });
+                                  setCancelReason("");
+                                }}
+                              >
+                                Cancel Court Date
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
-
-                  {rescheduleTargetId === row.attendance_id && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        let nextIso: string;
-                        try {
-                          nextIso = toNairobiIso(rescheduleLocal);
-                        } catch {
-                          toast.error("Enter a valid new court date and time.");
-                          return;
-                        }
-                        rescheduleMutation.mutate({
-                          data: {
-                            attendanceId: row.attendance_id,
-                            newScheduledAt: nextIso,
-                            court: rescheduleCourt || null,
-                            venue: rescheduleVenue || null,
-                            purpose: reschedulePurpose,
-                            expectedStage: rescheduleExpectedStage || null,
-                            expectedAction: rescheduleExpectedAction,
-                            reason: rescheduleReason,
-                            requestId: crypto.randomUUID(),
-                          },
-                        });
-                      }}
-                      className="mt-4 grid gap-3 border-t pt-4 md:grid-cols-2"
-                    >
-                      <p className="text-xs font-semibold md:col-span-2">
-                        Reschedule Court Appearance
-                      </p>
-                      <Input
-                        required
-                        type="datetime-local"
-                        aria-label="New court date and time"
-                        value={rescheduleLocal}
-                        onChange={(e) => setRescheduleLocal(e.target.value)}
-                      />
-                      <Input
-                        required
-                        maxLength={200}
-                        value={reschedulePurpose}
-                        onChange={(e) => setReschedulePurpose(e.target.value)}
-                        placeholder="Appearance type"
-                      />
-                      <Input
-                        maxLength={160}
-                        value={rescheduleCourt}
-                        onChange={(e) => setRescheduleCourt(e.target.value)}
-                        placeholder="Court station"
-                      />
-                      <Input
-                        maxLength={160}
-                        value={rescheduleVenue}
-                        onChange={(e) => setRescheduleVenue(e.target.value)}
-                        placeholder="Courtroom"
-                      />
-                      <Input
-                        required
-                        maxLength={1000}
-                        value={rescheduleExpectedAction}
-                        onChange={(e) => setRescheduleExpectedAction(e.target.value)}
-                        placeholder="Expected action"
-                      />
-                      <Input
-                        required
-                        minLength={3}
-                        maxLength={500}
-                        value={rescheduleReason}
-                        onChange={(e) => setRescheduleReason(e.target.value)}
-                        placeholder="Reason for rescheduling (required)"
-                      />
-                      <div className="md:col-span-2">
-                        <Button type="submit" size="sm" loading={rescheduleMutation.isPending}>
-                          Save Reschedule
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-
-                  {cancelTargetId === row.attendance_id && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        cancelMutation.mutate({
-                          data: {
-                            attendanceId: row.attendance_id,
-                            reason: cancelReason,
-                            requestId: crypto.randomUUID(),
-                          },
-                        });
-                      }}
-                      className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4"
-                    >
-                      <Input
-                        required
-                        minLength={3}
-                        maxLength={500}
-                        className="max-w-md"
-                        value={cancelReason}
-                        onChange={(e) => setCancelReason(e.target.value)}
-                        placeholder="Reason for cancelling court date (required)"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="destructive"
-                        loading={cancelMutation.isPending}
-                      >
-                        Confirm Cancel Court Date
-                      </Button>
-                    </form>
-                  )}
-
-                  {activeAttendanceId === row.attendance_id && (
-                    <form
-                      onSubmit={(e) => submitAttendance(e, row.attendance_id)}
-                      className="mt-4 grid gap-3 border-t pt-4 md:grid-cols-2"
-                    >
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="att-outcome"
-                          className="block text-xs font-medium text-muted-foreground"
-                        >
-                          Outcome
-                        </label>
-                        <select
-                          id="att-outcome"
-                          aria-label="Attendance outcome"
-                          className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                          value={outcome}
-                          onChange={(e) => setOutcome(e.target.value as Outcome)}
-                        >
-                          <option value="proceeded">Proceeded</option>
-                          <option value="adjourned">Adjourned</option>
-                          <option value="mentioned">Mentioned</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="att-next-date"
-                          className="block text-xs font-medium text-muted-foreground"
-                        >
-                          Next court date
-                        </label>
-                        <Input
-                          id="att-next-date"
-                          type="datetime-local"
-                          aria-label="Next court date"
-                          value={nextScheduledLocal}
-                          onChange={(e) => setNextScheduledLocal(e.target.value)}
-                        />
-                      </div>
-                      <Input
-                        maxLength={2000}
-                        value={directions}
-                        onChange={(e) => setDirections(e.target.value)}
-                        placeholder="Court directions (optional)"
-                      />
-                      <Input
-                        maxLength={1000}
-                        required={Boolean(nextScheduledLocal)}
-                        value={nextAction}
-                        onChange={(e) => setNextAction(e.target.value)}
-                        placeholder="Next action required (required if setting next date)"
-                      />
-                      <Input
-                        required
-                        maxLength={2000}
-                        className="md:col-span-2"
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        placeholder="Brief attendance notes (required)"
-                      />
-                      <div className="md:col-span-2">
-                        <Button type="submit" size="sm" loading={attendanceMutation.isPending}>
-                          {attendanceMutation.isPending ? "Recording…" : "Submit Attendance Update"}
-                        </Button>
-                      </div>
-                    </form>
-                  )}
 
                   {historyAttendanceId === row.attendance_id && (
                     <div className="mt-4 space-y-2 border-t pt-3 text-xs">
@@ -1040,32 +754,32 @@ export function CourtDiaryPanel({
                         <LoadingState label="Loading attendance history…" compact />
                       )}
                       {(historyQuery.data ?? []).map((entry) => (
-                        <div key={entry.id} className="rounded border p-2.5">
-                          <div className="flex flex-wrap justify-between gap-2 font-medium">
-                            <span className="uppercase">{entry.outcome}</span>
-                            <span className="text-muted-foreground">
+                        <div key={entry.id} className="rounded border bg-muted/20 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                            <StatusBadge status={entry.outcome} />
+                            <span className="text-muted-foreground tabular-nums">
                               {formatDateTime(entry.occurred_at)} ·{" "}
                               {entry.actor_name ?? "Firm member"}
                             </span>
                           </div>
-                          <p className="mt-1">{entry.note}</p>
+                          <p className="mt-1.5 text-foreground">{entry.note}</p>
                           {entry.directions && (
                             <p className="mt-0.5 text-muted-foreground">
                               Directions: {entry.directions}
                             </p>
                           )}
                           {entry.next_scheduled_at && (
-                            <p className="mt-0.5 text-muted-foreground">
+                            <p className="mt-0.5 text-muted-foreground tabular-nums">
                               Next court date: {formatDateTime(entry.next_scheduled_at)} (
                               {entry.next_action ?? "Appearance"})
                             </p>
                           )}
-                          <div className="mt-1">
+                          <div className="mt-1.5">
                             <Button
                               type="button"
                               size="sm"
                               variant="ghost"
-                              className="h-6 px-2 text-[11px]"
+                              className="h-7 px-2 text-xs"
                               onClick={() =>
                                 setCorrectionTarget({
                                   matterId: row.matter_id,
@@ -1112,7 +826,7 @@ export function CourtDiaryPanel({
                 </article>
               ))}
               {!diaryQuery.isLoading && diaryRows.length === 0 && (
-                <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                <p className="rounded-lg border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
                   No scheduled court appearances for your authorized files.
                 </p>
               )}
@@ -1122,7 +836,7 @@ export function CourtDiaryPanel({
 
         {canAccessFinance && (
           <TabsContent value="fees">
-            <section className="space-y-3 rounded-lg border bg-card p-5">
+            <section className="space-y-3 rounded-lg border bg-card p-5 shadow-card">
               <div>
                 <h3 className="text-base font-semibold">
                   Attendance Fee Tasks (Lawyer &amp; Admin)
@@ -1142,7 +856,7 @@ export function CourtDiaryPanel({
                   >
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-medium">
+                        <p className="font-medium tabular-nums">
                           {task.matter_number} — {task.matter_title} ({task.matter_type})
                         </p>
                         {task.is_criminal_attendance_fee && (
@@ -1151,7 +865,7 @@ export function CourtDiaryPanel({
                           </Badge>
                         )}
                       </div>
-                      <p className="text-muted-foreground">
+                      <p className="text-muted-foreground tabular-nums">
                         {task.purpose} · {formatDateTime(task.scheduled_at)}
                         {task.court ? ` · ${task.court}` : ""}
                       </p>
@@ -1174,6 +888,346 @@ export function CourtDiaryPanel({
           </TabsContent>
         )}
       </Tabs>
+
+      <FormDrawer
+        open={scheduleOpen}
+        onOpenChange={setScheduleOpen}
+        title="Schedule Court Appearance"
+        description="Log a hearing, mention, or court date synced with automated reminder cadences."
+        submitLabel="Save Court Date"
+        busy={scheduleMutation.isPending}
+        onSubmit={() => {
+          if (!matterId) {
+            toast.error("Select an authorized file first.");
+            return;
+          }
+          submitSchedule();
+        }}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="diary-file">Authorized file</Label>
+          <select
+            id="diary-file"
+            required
+            className={selectClass}
+            value={matterId}
+            onChange={(e) => setMatterId(e.target.value)}
+          >
+            <option value="">Select authorized file</option>
+            {matters.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.matter_number} · {m.client_name} ({m.title})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="diary-datetime">Court date and time</Label>
+          <Input
+            id="diary-datetime"
+            required
+            type="datetime-local"
+            value={scheduledLocal}
+            onChange={(e) => setScheduledLocal(e.target.value)}
+          />
+        </div>
+        {selectedMatter && scheduledStartIso && (
+          <CalendarConflictBanner
+            advocateId={selectedMatter.responsible_advocate}
+            startIso={scheduledStartIso}
+            durationMinutes={60}
+          />
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="diary-court">Court station</Label>
+            <Input
+              id="diary-court"
+              maxLength={160}
+              value={court}
+              onChange={(e) => setCourt(e.target.value)}
+              placeholder="e.g., Mombasa Law Courts"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="diary-venue">Courtroom</Label>
+            <Input
+              id="diary-venue"
+              maxLength={160}
+              value={venue}
+              onChange={(e) => setVenue(e.target.value)}
+              placeholder="Where applicable"
+            />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="diary-purpose">Appearance type</Label>
+            <Input
+              id="diary-purpose"
+              required
+              maxLength={200}
+              value={purpose}
+              onChange={(e) => setPurpose(e.target.value)}
+              placeholder="Hearing, Mention, etc."
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="diary-expected-stage">Expected case stage (optional)</Label>
+            {(selectedCategoryStagesQuery.data?.length ?? 0) > 0 ? (
+              <select
+                id="diary-expected-stage"
+                className={selectClass}
+                value={expectedStage}
+                onChange={(e) => setExpectedStage(e.target.value)}
+              >
+                <option value="">Select expected stage (optional)</option>
+                {(selectedCategoryStagesQuery.data ?? [])
+                  .filter((st) => st.is_enabled)
+                  .map((st) => (
+                    <option key={st.stage_code} value={st.stage_code}>
+                      {st.display_order}. {st.label}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <Input
+                id="diary-expected-stage"
+                maxLength={80}
+                value={expectedStage}
+                onChange={(e) => setExpectedStage(e.target.value)}
+                placeholder="Optional"
+              />
+            )}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="diary-expected-action">Action expected at this appearance</Label>
+          <Textarea
+            id="diary-expected-action"
+            required
+            rows={2}
+            maxLength={1000}
+            value={expectedAction}
+            onChange={(e) => setExpectedAction(e.target.value)}
+            placeholder="What should happen at this appearance"
+          />
+        </div>
+        {canEnterInitialCaseNumber && (
+          <div className="space-y-1.5">
+            <Label htmlFor="diary-ext-case-no">External court case number (optional)</Label>
+            <Input
+              id="diary-ext-case-no"
+              maxLength={120}
+              value={externalCaseNumber}
+              onChange={(e) => setExternalCaseNumber(e.target.value)}
+              placeholder="Writable once while blank"
+            />
+          </div>
+        )}
+      </FormDrawer>
+
+      <FormDrawer
+        open={Boolean(activeAttendanceRow)}
+        onOpenChange={(open) => !open && setActiveAttendanceRow(null)}
+        title={`Record Court Attendance — ${activeAttendanceRow?.matter_number ?? ""}`}
+        description={activeAttendanceRow?.purpose}
+        submitLabel="Submit Attendance Update"
+        busy={attendanceMutation.isPending}
+        onSubmit={() => {
+          if (activeAttendanceRow) submitAttendance(activeAttendanceRow.attendance_id);
+        }}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="att-outcome">Outcome</Label>
+            <select
+              id="att-outcome"
+              className={selectClass}
+              value={outcome}
+              onChange={(e) => setOutcome(e.target.value as Outcome)}
+            >
+              <option value="proceeded">Proceeded</option>
+              <option value="adjourned">Adjourned</option>
+              <option value="mentioned">Mentioned</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="att-next-date">Next court date (optional)</Label>
+            <Input
+              id="att-next-date"
+              type="datetime-local"
+              value={nextScheduledLocal}
+              onChange={(e) => setNextScheduledLocal(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="att-directions">Court directions (optional)</Label>
+          <Textarea
+            id="att-directions"
+            rows={2}
+            maxLength={2000}
+            value={directions}
+            onChange={(e) => setDirections(e.target.value)}
+            placeholder="Orders or directions issued by the court"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="att-next-action">
+            Next action required {nextScheduledLocal ? "(required)" : "(optional)"}
+          </Label>
+          <Input
+            id="att-next-action"
+            maxLength={1000}
+            required={Boolean(nextScheduledLocal)}
+            value={nextAction}
+            onChange={(e) => setNextAction(e.target.value)}
+            placeholder="Action expected at next appearance"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="att-note">Brief attendance notes (required)</Label>
+          <Textarea
+            id="att-note"
+            required
+            rows={3}
+            maxLength={2000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Summary of proceedings and appearance outcome"
+          />
+        </div>
+      </FormDrawer>
+
+      <FormDrawer
+        open={Boolean(rescheduleTargetRow)}
+        onOpenChange={(open) => !open && setRescheduleTargetRow(null)}
+        title={`Reschedule Appearance — ${rescheduleTargetRow?.matter_number ?? ""}`}
+        description="Pending automated reminders for the prior court date will be automatically updated."
+        submitLabel="Save Reschedule"
+        busy={rescheduleMutation.isPending}
+        onSubmit={() => {
+          if (!rescheduleTargetRow) return;
+          let nextIso: string;
+          try {
+            nextIso = toNairobiIso(rescheduleLocal);
+          } catch {
+            toast.error("Enter a valid new court date and time.");
+            return;
+          }
+          rescheduleMutation.mutate({
+            data: {
+              attendanceId: rescheduleTargetRow.attendance_id,
+              newScheduledAt: nextIso,
+              court: rescheduleCourt || null,
+              venue: rescheduleVenue || null,
+              purpose: reschedulePurpose,
+              expectedStage: rescheduleExpectedStage || null,
+              expectedAction: rescheduleExpectedAction,
+              reason: rescheduleReason,
+              requestId: crypto.randomUUID(),
+            },
+          });
+        }}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="resched-datetime">New court date and time</Label>
+          <Input
+            id="resched-datetime"
+            required
+            type="datetime-local"
+            value={rescheduleLocal}
+            onChange={(e) => setRescheduleLocal(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="resched-purpose">Appearance type</Label>
+          <Input
+            id="resched-purpose"
+            required
+            maxLength={200}
+            value={reschedulePurpose}
+            onChange={(e) => setReschedulePurpose(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="resched-court">Court station</Label>
+            <Input
+              id="resched-court"
+              maxLength={160}
+              value={rescheduleCourt}
+              onChange={(e) => setRescheduleCourt(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="resched-venue">Courtroom</Label>
+            <Input
+              id="resched-venue"
+              maxLength={160}
+              value={rescheduleVenue}
+              onChange={(e) => setRescheduleVenue(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="resched-action">Expected action</Label>
+          <Input
+            id="resched-action"
+            required
+            maxLength={1000}
+            value={rescheduleExpectedAction}
+            onChange={(e) => setRescheduleExpectedAction(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="resched-reason">Reason for rescheduling (required)</Label>
+          <Textarea
+            id="resched-reason"
+            required
+            rows={2}
+            minLength={3}
+            maxLength={500}
+            value={rescheduleReason}
+            onChange={(e) => setRescheduleReason(e.target.value)}
+            placeholder="Explain why the court date changed…"
+          />
+        </div>
+      </FormDrawer>
+
+      <FormDrawer
+        open={Boolean(cancelTargetRow)}
+        onOpenChange={(open) => !open && setCancelTargetRow(null)}
+        title={`Cancel Appearance — ${cancelTargetRow?.matter_number ?? ""}`}
+        description="Cancelling removes this event from upcoming reminders while preserving audit history."
+        submitLabel="Confirm Cancel Court Date"
+        busy={cancelMutation.isPending}
+        onSubmit={() => {
+          if (!cancelTargetRow) return;
+          cancelMutation.mutate({
+            data: {
+              attendanceId: cancelTargetRow.attendance_id,
+              reason: cancelReason,
+              requestId: crypto.randomUUID(),
+            },
+          });
+        }}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="cancel-court-reason">Reason for cancellation (required)</Label>
+          <Textarea
+            id="cancel-court-reason"
+            required
+            rows={3}
+            minLength={3}
+            maxLength={500}
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            placeholder="Document why this scheduled court appearance is cancelled…"
+          />
+        </div>
+      </FormDrawer>
 
       {correctionTarget && (
         <CorrectionRequestDialog

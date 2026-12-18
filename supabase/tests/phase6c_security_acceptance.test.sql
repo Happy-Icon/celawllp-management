@@ -221,6 +221,12 @@ SELECT throws_ok(
 );
 
 -- #12: Failed-login audit logging (null user_id with hashed email & IP)
+DO $$
+BEGIN
+  PERFORM pg_catalog.set_config('management.identity_actor_id', '', true);
+  PERFORM pg_catalog.set_config('management.identity_actor_is_admin', '', true);
+END $$;
+
 SELECT ok(
   management_private.record_auth_event(
     'login_failed', NULL, NULL,

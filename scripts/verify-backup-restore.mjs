@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,7 +22,9 @@ async function main() {
     process.exit(1);
   }
 
-  const tempDecrypted = path.join(os.tmpdir(), `verify-restore-${Date.now()}.dump`);
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "verify-restore-"));
+  await chmod(tempDir, 0o700).catch(() => undefined);
+  const tempDecrypted = path.join(tempDir, "backup.dump");
   try {
     execFileSync(
       "openssl",
@@ -31,6 +33,8 @@ async function main() {
         "-d",
         "-aes-256-cbc",
         "-pbkdf2",
+        "-iter",
+        "600000",
         "-in",
         encPath,
         "-out",
@@ -54,7 +58,7 @@ async function main() {
       `Verified encrypted backup (${info.size} bytes enc -> ${decStat.size} bytes dump, ${lineCount} pg_restore TOC entries).`,
     );
   } finally {
-    await rm(tempDecrypted, { force: true }).catch(() => undefined);
+    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

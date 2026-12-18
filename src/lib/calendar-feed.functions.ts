@@ -49,17 +49,17 @@ export const disableCalendarFeed = createServerFn({ method: "POST" })
 export const downloadMyCalendarIcs = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => downloadIcsSchema.parse(input))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ context }) => {
     const { data: isMember } = await context.supabase.rpc("is_firm_member", {
       _user_id: context.userId,
     });
     if (!isMember) throw new Error("Unauthorized");
 
+    const trustedOrigin = new URL(
+      process.env["MANAGEMENT_APP_URL"]?.trim() || "https://app.celawllp.com",
+    ).origin;
     const { buildCalendarFeedIcsForUser } = await import("@/server/calendar-feed.server");
-    const content = await buildCalendarFeedIcsForUser(
-      context.userId,
-      data?.appOrigin ?? process.env["MANAGEMENT_APP_URL"] ?? "https://app.celawllp.com",
-    );
+    const content = await buildCalendarFeedIcsForUser(context.userId, trustedOrigin);
     return {
       filename: `ce-law-diary-${new Date().toISOString().slice(0, 10)}.ics`,
       content,

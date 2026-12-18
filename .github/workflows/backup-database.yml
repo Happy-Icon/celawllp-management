@@ -9,9 +9,20 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    if: ${{ secrets.MANAGEMENT_BACKUP_DATABASE_URL != '' && secrets.BACKUP_ENCRYPTION_KEY != '' }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validate backup secrets
+        env:
+          DB_URL: ${{ secrets.MANAGEMENT_BACKUP_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          if [ -z "${DB_URL:-}" ] || [ -z "${BACKUP_ENCRYPTION_KEY:-}" ]; then
+            echo "ERROR: MANAGEMENT_BACKUP_DATABASE_URL and BACKUP_ENCRYPTION_KEY secrets must both be configured."
+            exit 1
+          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -20,19 +31,23 @@ jobs:
       - name: Install PostgreSQL 17 client tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client-17 openssl
+          sudo apt-get install -y postgresql-common openssl
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
 
       - name: Dump and AES-256-CBC encrypt database
         env:
           DB_URL: ${{ secrets.MANAGEMENT_BACKUP_DATABASE_URL }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
+          set -euo pipefail
           mkdir -p artifacts
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           RAW_FILE="artifacts/celaw-lfms-${STAMP}.dump"
           ENC_FILE="${RAW_FILE}.enc"
-          pg_dump "$DB_URL" --format=custom --no-owner --no-acl --file="$RAW_FILE"
-          openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RAW_FILE" -out "$ENC_FILE" -pass env:BACKUP_ENCRYPTION_KEY
+          trap 'rm -f "$RAW_FILE"' EXIT
+          pg_dump "$DB_URL" --format=custom --schema=public --schema=management_private --file="$RAW_FILE"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$RAW_FILE" -out "$ENC_FILE" -pass env:BACKUP_ENCRYPTION_KEY
           rm -f "$RAW_FILE"
           echo "ENC_FILE=$ENC_FILE" >> "$GITHUB_ENV"
 

@@ -16,6 +16,15 @@ import {
 } from "@/server/modules/court-diary.functions";
 import { markAllWorkspaceNotificationsRead } from "@/server/modules/reminders.functions";
 
+function typeLabelForNotification(notificationType: string) {
+  if (notificationType.startsWith("court_reminder")) return "Reminder";
+  if (notificationType.startsWith("court_")) return "Court";
+  if (notificationType.startsWith("correction_") || notificationType.startsWith("closure_")) {
+    return "Approval";
+  }
+  return "File";
+}
+
 function targetTabForNotification(notificationType: string) {
   if (notificationType.startsWith("court_reminder")) return "reminders" as const;
   if (notificationType.startsWith("court_")) return "diary" as const;
@@ -66,29 +75,31 @@ export function NotificationBell() {
           type="button"
           variant="ghost"
           size="sm"
-          className="relative"
+          className="relative h-8 w-8 px-0"
           aria-label={`Notifications (${unreadCount} unread)`}
         >
           <Bell className="h-4 w-4" />
           {unreadCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 p-0 sm:w-96">
-        <div className="flex items-center justify-between border-b px-3.5 py-2.5">
+        <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
-            <p className="text-sm font-semibold">Notifications</p>
-            <p className="text-[11px] text-muted-foreground">{unreadCount} unread</p>
+            <p className="text-sm font-semibold text-foreground">Notifications</p>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {unreadCount} {unreadCount === 1 ? "unread item" : "unread items"}
+            </p>
           </div>
           {unreadCount > 0 && (
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              className="h-7 px-2 text-xs"
+              className="h-8 px-2.5 text-xs"
               disabled={markAllMutation.isPending}
               onClick={() => markAllMutation.mutate()}
             >
@@ -102,21 +113,29 @@ export function NotificationBell() {
             return (
               <div
                 key={item.id}
-                className={`space-y-1 px-3.5 py-2.5 text-xs ${isUnread ? "bg-primary/5" : ""}`}
+                className={`space-y-1.5 px-4 py-3 text-xs transition-colors ${
+                  isUnread ? "bg-accent/35" : ""
+                }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">
-                    {item.matter_number} — {item.matter_title}
-                  </span>
-                  {isUnread && (
-                    <Badge variant="default" className="h-4 px-1.5 text-[9px]">
-                      New
-                    </Badge>
-                  )}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {isUnread && (
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-ring"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="truncate font-medium text-foreground">
+                      {item.matter_number} — {item.matter_title}
+                    </span>
+                  </div>
+                  <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                    {typeLabelForNotification(item.notification_type)}
+                  </Badge>
                 </div>
-                <p className="text-muted-foreground">{item.message ?? item.note}</p>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[11px] text-muted-foreground">
+                <p className="line-clamp-2 text-muted-foreground">{item.message ?? item.note}</p>
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
                     {formatDateTime(item.created_at)}
                   </span>
                   <div className="flex gap-1.5">
@@ -124,7 +143,7 @@ export function NotificationBell() {
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-7 px-2.5 text-[11px]"
                       onClick={() => {
                         if (isUnread) {
                           markReadMutation.mutate({ data: { notificationId: item.id } });
@@ -145,13 +164,13 @@ export function NotificationBell() {
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-7 px-2 text-[11px]"
                         disabled={markReadMutation.isPending}
                         onClick={() =>
                           markReadMutation.mutate({ data: { notificationId: item.id } })
                         }
                       >
-                        Read
+                        Mark read
                       </Button>
                     )}
                   </div>
@@ -161,16 +180,16 @@ export function NotificationBell() {
           })}
           {items.length === 0 && (
             <p className="p-6 text-center text-xs text-muted-foreground">
-              No notifications yet.
+              You are caught up. No workspace notifications yet.
             </p>
           )}
         </div>
-        <div className="border-t p-2 text-center">
+        <div className="border-t bg-muted/20 p-2 text-center">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 w-full text-xs"
+            className="h-8 w-full text-xs"
             onClick={() =>
               void navigate({ to: "/workspace", search: { tab: "reminders" } })
             }

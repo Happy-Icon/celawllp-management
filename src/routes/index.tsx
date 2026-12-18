@@ -12,6 +12,8 @@ export const Route = createFileRoute("/")({
     ],
   }),
   beforeLoad: () => {
-    throw redirect({ to: "/dashboard" });
+    const targetRoute =
+      import.meta.env.VITE_MANAGEMENT_MEDIATED_WORKSPACE === "true" ? "/workspace" : "/dashboard";
+    throw redirect({ to: targetRoute });
   },
 });

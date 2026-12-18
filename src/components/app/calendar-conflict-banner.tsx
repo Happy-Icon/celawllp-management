@@ -67,7 +67,7 @@ export function CalendarConflictBanner({
 
   if (!q.data.hasConflict) {
     return (
-      <div className="flex items-center gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-400">
+      <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-xs text-success">
         <CalendarCheck2 className="h-3.5 w-3.5 shrink-0" />
         <span>Google Calendar is clear for this slot.</span>
       </div>
@@ -75,12 +75,12 @@ export function CalendarConflictBanner({
   }
 
   return (
-    <div className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+    <div className="space-y-1 rounded-md border border-warning/40 bg-warning/15 px-3 py-2.5 text-xs text-warning-foreground">
       <div className="flex items-center gap-2 font-medium">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <AlertTriangle className="h-4 w-4 shrink-0 text-warning-foreground" />
         <span>Google Calendar conflict detected (you can still proceed)</span>
       </div>
-      <ul className="list-disc space-y-0.5 pl-6 text-amber-800/90 dark:text-amber-200/90">
+      <ul className="list-disc space-y-0.5 pl-6 tabular-nums text-warning-foreground/90">
         {q.data.conflicts.map((c, idx) => (
           <li key={`${c.start}-${idx}`}>
             Busy {formatNairobiTime(c.start)} – {formatNairobiTime(c.end)} (

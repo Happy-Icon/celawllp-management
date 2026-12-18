@@ -4,6 +4,19 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { matterTypeLabel } from "@/lib/charge-categories";
 import { formatBookingReference } from "@/lib/consultation-email";
 
+function sanitizeMeetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol === "https:" && parsed.hostname === "meet.google.com") {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const notifySchema = z.object({
   consultationId: z.string().uuid(),
   template: z.enum([
@@ -77,7 +90,8 @@ export const notifyConsultationUpdate = createServerFn({ method: "POST" })
     const bookingReference = formatBookingReference(consultation.id);
     const practiceAreaDisplay =
       consultation.practice_area_label || matterTypeLabel(consultation.practice_area);
-    const effectiveMeetUrl = data.meetUrl ?? consultation.google_meet_url ?? undefined;
+    const effectiveMeetUrl =
+      sanitizeMeetUrl(consultation.google_meet_url) ?? sanitizeMeetUrl(data.meetUrl);
     const firmReplyTo = process.env["FIRM_NOTIFICATION_EMAIL"] || "info@celawllp.com";
     const portalBase = (process.env["MANAGEMENT_APP_URL"] || "https://app.celawllp.com").replace(
       /\/+$/,

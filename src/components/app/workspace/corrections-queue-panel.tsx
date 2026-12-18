@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/app/states";
+import { StatusBadge } from "@/components/app/status-badge";
 import { buildCorrectionDiff } from "@/lib/correction-diff";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -37,7 +38,9 @@ export function CorrectionsQueuePanel({
     "pending",
   );
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
-  const [historyMatterId, setHistoryMatterId] = useState<string | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{ requestId: string; matterId: string } | null>(
+    null,
+  );
 
   const requestsQuery = useQuery({
     queryKey: ["workspace-correction-requests", statusFilter],
@@ -48,9 +51,9 @@ export function CorrectionsQueuePanel({
   });
 
   const versionsQuery = useQuery({
-    queryKey: ["workspace-record-versions", historyMatterId],
-    queryFn: () => listRecordVersions({ data: { matterId: historyMatterId! } }),
-    enabled: Boolean(historyMatterId),
+    queryKey: ["workspace-record-versions", historyTarget?.matterId],
+    queryFn: () => listRecordVersions({ data: { matterId: historyTarget!.matterId } }),
+    enabled: Boolean(historyTarget?.matterId),
   });
 
   const decideMutation = useMutation({
@@ -125,20 +128,9 @@ export function CorrectionsQueuePanel({
                       <Badge variant="outline">
                         {ENTITY_LABELS[req.entity_type] ?? req.entity_type}
                       </Badge>
-                      <Badge
-                        variant={
-                          req.status === "approved"
-                            ? "default"
-                            : req.status === "rejected"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                        className="uppercase"
-                      >
-                        {req.status}
-                      </Badge>
+                      <StatusBadge status={req.status} />
                     </div>
-                    <p className="text-muted-foreground">
+                    <p className="text-muted-foreground tabular-nums">
                       Matter: {req.matter_title} · Requested by{" "}
                       {req.requested_by_name ?? "Staff member"} on {formatDateTime(req.requested_at)}
                     </p>
@@ -159,9 +151,13 @@ export function CorrectionsQueuePanel({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
+                      variant={historyTarget?.requestId === req.id ? "default" : "outline"}
                       onClick={() =>
-                        setHistoryMatterId(historyMatterId === req.matter_id ? null : req.matter_id)
+                        setHistoryTarget(
+                          historyTarget?.requestId === req.id
+                            ? null
+                            : { requestId: req.id, matterId: req.matter_id },
+                        )
                       }
                     >
                       <History className="h-3.5 w-3.5" /> Version History
@@ -255,7 +251,7 @@ export function CorrectionsQueuePanel({
                   </div>
                 )}
 
-                {historyMatterId === req.matter_id && (
+                {historyTarget?.requestId === req.id && (
                   <div className="space-y-2 border-t pt-3">
                     <p className="font-semibold">Preserved Record Versions for {req.matter_number}</p>
                     {versionsQuery.isLoading ? (

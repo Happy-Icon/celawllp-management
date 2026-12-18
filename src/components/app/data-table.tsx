@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "./states";
 
@@ -22,6 +22,10 @@ interface Props<T> {
   emptyDescription?: string;
   emptyAction?: ReactNode;
   hideSearch?: boolean;
+  hideFooter?: boolean;
+  searchValue?: string;
+  onSearchChange?: (q: string) => void;
+  toolbarActions?: ReactNode;
   onRowClick?: (row: T) => void;
 }
 
@@ -35,9 +39,21 @@ export function DataTable<T>({
   emptyDescription,
   emptyAction,
   hideSearch = false,
+  hideFooter = false,
+  searchValue,
+  onSearchChange,
+  toolbarActions,
   onRowClick,
 }: Props<T>) {
-  const [q, setQ] = useState("");
+  const [internalQ, setInternalQ] = useState("");
+  const q = searchValue !== undefined ? searchValue : internalQ;
+  const setQ = (next: string) => {
+    if (onSearchChange) {
+      onSearchChange(next);
+    } else {
+      setInternalQ(next);
+    }
+  };
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     return s ? rows.filter((r) => searchText(r).toLowerCase().includes(s)) : rows;
@@ -45,15 +61,34 @@ export function DataTable<T>({
 
   return (
     <div className="space-y-3">
-      {!hideSearch && (
-        <div className="relative max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={placeholder}
-            className="pl-9 bg-card"
-          />
+      {(!hideSearch || toolbarActions) && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          {!hideSearch ? (
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={placeholder}
+                className="bg-card pr-8 pl-9"
+              />
+              {q && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQ("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <div />
+          )}
+          {toolbarActions && (
+            <div className="flex flex-wrap items-center gap-2">{toolbarActions}</div>
+          )}
         </div>
       )}
       {filtered.length === 0 ? (
@@ -96,8 +131,22 @@ export function DataTable<T>({
             {filtered.map((r) => (
               <div
                 key={getId(r)}
+                role={onRowClick ? "button" : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
                 onClick={onRowClick ? () => onRowClick(r) : undefined}
-                className="rounded-lg border bg-card p-4 shadow-card"
+                onKeyDown={
+                  onRowClick
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onRowClick(r);
+                        }
+                      }
+                    : undefined
+                }
+                className={`rounded-lg border bg-card p-4 shadow-card ${
+                  onRowClick ? "cursor-pointer transition-colors hover:bg-muted/30" : ""
+                }`}
               >
                 {columns
                   .filter((c) => !c.hideOnMobile)
@@ -112,9 +161,11 @@ export function DataTable<T>({
           </div>
         </>
       )}
-      <p className="text-xs text-muted-foreground">
-        {filtered.length} of {rows.length} records
-      </p>
+      {!hideFooter && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {filtered.length} of {rows.length} records
+        </p>
+      )}
     </div>
   );
 }

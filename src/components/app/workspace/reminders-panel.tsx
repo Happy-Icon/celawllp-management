@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, RefreshCw, Send } from "lucide-react";
+import { RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { LoadingState } from "@/components/app/states";
+import { selectClass } from "@/components/app/form-dialog";
+import { ErrorState, LoadingState, PageHeader } from "@/components/app/states";
+import { StatusBadge } from "@/components/app/status-badge";
 import { ReminderScheduleSettingsCard } from "@/components/app/workspace/reminder-schedule-settings-card";
 import { formatDateTime } from "@/lib/format";
 import { formatReminderKindLabel } from "@/lib/reminder-templates";
@@ -14,18 +15,6 @@ import {
   retryEmailReminder,
   triggerReminderDispatchNow,
 } from "@/server/modules/reminders.functions";
-
-const STATUS_VARIANTS: Record<
-  string,
-  "default" | "secondary" | "outline" | "destructive"
-> = {
-  sent: "default",
-  pending: "secondary",
-  retrying: "outline",
-  processing: "outline",
-  failed: "destructive",
-  cancelled: "outline",
-};
 
 export function RemindersPanel({
   isAdmin,
@@ -42,21 +31,13 @@ export function RemindersPanel({
   const [statusFilter, setStatusFilter] = useState<string>("");
 
   const remindersQuery = useQuery({
-    queryKey: ["workspace-email-reminders", statusFilter, lawyerFilter],
+    queryKey: ["workspace-email-reminders", lawyerFilter],
     queryFn: () =>
       listEmailReminders({
         data: {
-          status:
-            (statusFilter as
-              | "pending"
-              | "processing"
-              | "sent"
-              | "retrying"
-              | "failed"
-              | "cancelled"
-              | "") || null,
+          status: null,
           lawyerId: isAdmin && lawyerFilter ? lawyerFilter : null,
-          limit: 150,
+          limit: 200,
         },
       }),
   });
@@ -95,14 +76,19 @@ export function RemindersPanel({
     },
   });
 
-  const rows = useMemo(() => remindersQuery.data ?? [], [remindersQuery.data]);
+  const allRows = useMemo(() => remindersQuery.data ?? [], [remindersQuery.data]);
   const counts = useMemo(() => {
     const c = { pending: 0, sent: 0, retrying: 0, failed: 0, cancelled: 0 };
-    for (const r of rows) {
+    for (const r of allRows) {
       if (r.status in c) c[r.status as keyof typeof c] += 1;
     }
     return c;
-  }, [rows]);
+  }, [allRows]);
+
+  const rows = useMemo(
+    () => (statusFilter ? allRows.filter((r) => r.status === statusFilter) : allRows),
+    [allRows, statusFilter],
+  );
 
   const activeCadenceText = useMemo(() => {
     const cfg = scheduleSettingsQuery.data;
@@ -112,53 +98,49 @@ export function RemindersPanel({
 
   return (
     <section className="no-print space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <BellRing className="h-5 w-5 text-primary" />
-            <h2 className="text-lg font-semibold">
-              {isAdmin
-                ? "Automated Email Reminders & Delivery Console"
-                : isSecretary
-                  ? "Assigned Operational Email Notices"
-                  : `My Automated Court Reminders (${activeCadenceText})`}
-            </h2>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {isAdmin
-              ? "Configure firm reminder lead days and dispatch time, inspect delivery statuses, and retry failed dispatches."
-              : isSecretary
-                ? "Operational notices for files explicitly assigned to you."
-                : `Automatic reminders generated per firm policy (${activeCadenceText}) for your scheduled court appearances.`}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter by delivery status"
-            className="h-9 rounded-md border bg-background px-3 text-xs"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="sent">Sent</option>
-            <option value="retrying">Retrying</option>
-            <option value="failed">Failed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-          {isAdmin && (
-            <Button
-              type="button"
-              size="sm"
-              loading={dispatchMutation.isPending}
-              onClick={() => dispatchMutation.mutate()}
+      <PageHeader
+        title={
+          isAdmin
+            ? "Automated Email Reminders & Delivery"
+            : isSecretary
+              ? "Assigned Operational Notices"
+              : `My Court Reminders (${activeCadenceText})`
+        }
+        description={
+          isAdmin
+            ? "Monitor reminder delivery queues, retry failed sends, and tune the firm cadence."
+            : isSecretary
+              ? "Operational notices for files explicitly assigned to you."
+              : `Automatic reminders generated per firm policy (${activeCadenceText}) for scheduled court appearances.`
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by delivery status"
+              className={`${selectClass} w-40 bg-card`}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <Send className="h-3.5 w-3.5" /> Run Due Reminders Now
-            </Button>
-          )}
-        </div>
-      </div>
+              <option value="">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="sent">Sent</option>
+              <option value="retrying">Retrying</option>
+              <option value="failed">Failed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            {isAdmin && (
+              <Button
+                type="button"
+                size="sm"
+                loading={dispatchMutation.isPending}
+                onClick={() => dispatchMutation.mutate()}
+              >
+                <Send className="h-3.5 w-3.5" /> Run Due Reminders Now
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {isAdmin && (
         <ReminderScheduleSettingsCard
@@ -168,38 +150,65 @@ export function RemindersPanel({
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <SummaryBox label="Pending" value={counts.pending} />
-        <SummaryBox label="Sent" value={counts.sent} />
-        <SummaryBox label="Retrying" value={counts.retrying} />
-        <SummaryBox label="Failed" value={counts.failed} highlight={counts.failed > 0} />
-        <SummaryBox label="Cancelled (Rescheduled)" value={counts.cancelled} />
+        <SummaryBox
+          label="Pending"
+          value={counts.pending}
+          active={statusFilter === "pending"}
+          onClick={() => setStatusFilter((cur) => (cur === "pending" ? "" : "pending"))}
+        />
+        <SummaryBox
+          label="Sent"
+          value={counts.sent}
+          active={statusFilter === "sent"}
+          onClick={() => setStatusFilter((cur) => (cur === "sent" ? "" : "sent"))}
+        />
+        <SummaryBox
+          label="Retrying"
+          value={counts.retrying}
+          active={statusFilter === "retrying"}
+          onClick={() => setStatusFilter((cur) => (cur === "retrying" ? "" : "retrying"))}
+        />
+        <SummaryBox
+          label="Failed"
+          value={counts.failed}
+          highlight={counts.failed > 0}
+          active={statusFilter === "failed"}
+          onClick={() => setStatusFilter((cur) => (cur === "failed" ? "" : "failed"))}
+        />
+        <SummaryBox
+          label="Cancelled"
+          value={counts.cancelled}
+          active={statusFilter === "cancelled"}
+          onClick={() => setStatusFilter((cur) => (cur === "cancelled" ? "" : "cancelled"))}
+        />
       </div>
 
       {remindersQuery.isLoading ? (
         <LoadingState label="Loading reminder schedules…" />
       ) : remindersQuery.isError ? (
-        <div role="alert" className="rounded-md border border-destructive/40 p-4 text-sm">
-          Reminder schedules could not be loaded.
-        </div>
+        <ErrorState
+          error={remindersQuery.error ?? new Error("Reminder schedules could not be loaded.")}
+          onRetry={() => void remindersQuery.refetch()}
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <div className="overflow-x-auto rounded-lg border bg-card shadow-card">
           <table className="w-full text-left text-xs">
             <thead className="bg-muted/50 text-muted-foreground">
               <tr>
-                <th className="p-3">File &amp; Matter</th>
-                <th className="p-3">Reminder</th>
-                <th className="p-3">Recipient</th>
-                <th className="p-3">Court Date</th>
-                <th className="p-3">Scheduled Send</th>
-                <th className="p-3">Delivery Status</th>
-                <th className="p-3">Actions</th>
+                <th className="p-3 font-medium">File &amp; Matter</th>
+                <th className="p-3 font-medium">Reminder</th>
+                <th className="p-3 font-medium">Recipient</th>
+                <th className="p-3 font-medium">Court Date</th>
+                <th className="p-3 font-medium">Scheduled Send</th>
+                <th className="p-3 font-medium">Delivery Status</th>
+                <th className="p-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-t align-top transition-colors hover:bg-muted/40">
                   <td className="p-3">
-                    <div className="font-medium">{row.matter_number}</div>
+                    <div className="font-medium tabular-nums">{row.matter_number}</div>
                     <div className="text-muted-foreground">{row.matter_title}</div>
                   </td>
                   <td className="p-3">
@@ -216,13 +225,13 @@ export function RemindersPanel({
                     <div>{row.recipient_name ?? row.recipient_role}</div>
                     <div className="text-muted-foreground">{row.recipient_email}</div>
                   </td>
-                  <td className="p-3 whitespace-nowrap">
+                  <td className="p-3 whitespace-nowrap tabular-nums">
                     {row.court_scheduled_at ? formatDateTime(row.court_scheduled_at) : "—"}
                   </td>
-                  <td className="p-3 whitespace-nowrap">
+                  <td className="p-3 whitespace-nowrap tabular-nums">
                     <div>{formatDateTime(row.scheduled_send_at)}</div>
                     {row.sent_at && (
-                      <div className="text-emerald-700">Sent: {formatDateTime(row.sent_at)}</div>
+                      <div className="text-success">Sent: {formatDateTime(row.sent_at)}</div>
                     )}
                     {row.cancelled_at && (
                       <div className="text-muted-foreground">
@@ -231,14 +240,9 @@ export function RemindersPanel({
                     )}
                   </td>
                   <td className="p-3">
-                    <Badge
-                      variant={STATUS_VARIANTS[row.status] ?? "outline"}
-                      className="uppercase"
-                    >
-                      {row.status}
-                    </Badge>
+                    <StatusBadge status={row.status} />
                     {row.attempt_count > 0 && (
-                      <div className="mt-1 text-muted-foreground">
+                      <div className="mt-1 text-muted-foreground tabular-nums">
                         Attempts: {row.attempt_count}/{row.max_attempts}
                       </div>
                     )}
@@ -246,8 +250,8 @@ export function RemindersPanel({
                       <div className="mt-1 max-w-xs text-destructive">{row.last_error}</div>
                     )}
                   </td>
-                  <td className="p-3">
-                    <div className="flex flex-wrap gap-1.5">
+                  <td className="p-3 text-right">
+                    <div className="flex flex-wrap justify-end gap-1.5">
                       <Button
                         type="button"
                         size="sm"
@@ -291,17 +295,29 @@ function SummaryBox({
   label,
   value,
   highlight = false,
+  active = false,
+  onClick,
 }: {
   label: string;
   value: number;
   highlight?: boolean;
+  active?: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div className="rounded-lg border bg-card p-3.5 text-sm">
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-lg border p-3.5 text-left text-sm shadow-card transition-colors ${
+        active
+          ? "border-primary bg-accent/40"
+          : "bg-card hover:border-primary/40 hover:bg-muted/35"
+      }`}
+    >
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`mt-1 text-xl font-semibold tabular-nums ${highlight ? "text-destructive" : ""}`}>
         {value}
       </p>
-    </div>
+    </button>
   );
 }
