@@ -73,7 +73,7 @@ function ConsultationsPage() {
   const syncCal = useServerFn(syncCalendarEntity);
 
   const [activeTab, setActiveTab] = useState("inbox");
-  const [statusFilter, setStatusFilter] = useState("pending");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [confirmTarget, setConfirmTarget] = useState<{
     id: string;
     client_name: string;
@@ -298,7 +298,21 @@ function ConsultationsPage() {
     onError: (e) => toast.error(errMsg(e)),
   });
 
-  const rows = (q.data ?? []).filter((r) => statusFilter === "all" || r.status === statusFilter);
+  const allRows = q.data ?? [];
+  const rows = allRows.filter((r) => statusFilter === "all" || r.status === statusFilter);
+  const statusCounts: Record<string, number> = {
+    all: allRows.length,
+    pending: 0,
+    confirmed: 0,
+    rescheduled: 0,
+    completed: 0,
+    cancelled: 0,
+  };
+  for (const r of allRows) {
+    if (r.status in statusCounts) {
+      statusCounts[r.status] = (statusCounts[r.status] ?? 0) + 1;
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -315,17 +329,22 @@ function ConsultationsPage() {
 
         <TabsContent value="inbox" className="mt-4 space-y-4">
           <div className="flex flex-wrap gap-2">
-            {["pending", "confirmed", "rescheduled", "completed", "cancelled", "all"].map((st) => (
-              <Button
-                key={st}
-                size="sm"
-                variant={statusFilter === st ? "default" : "outline"}
-                className="capitalize"
-                onClick={() => setStatusFilter(st)}
-              >
-                {st}
-              </Button>
-            ))}
+            {(["all", "pending", "confirmed", "rescheduled", "completed", "cancelled"] as const).map(
+              (st) => (
+                <Button
+                  key={st}
+                  size="sm"
+                  variant={statusFilter === st ? "default" : "outline"}
+                  className="capitalize"
+                  onClick={() => setStatusFilter(st)}
+                >
+                  {st}{" "}
+                  <span className="ml-1 text-xs opacity-75 tabular-nums">
+                    ({statusCounts[st] ?? 0})
+                  </span>
+                </Button>
+              ),
+            )}
           </div>
 
           {q.isLoading ? (
